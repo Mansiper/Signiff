@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { allKinds, counts, progress, rowOf, rows, sections, sides, treeCompare } from "./display";
+import { file, hunk, refactor, significant } from "./fixtures";
+
+const paths = (list: ReturnType<typeof sections>) =>
+  list.map((section) => [section.step?.title ?? null, section.files.map((f) => f.file.path)]);
+
+const step = (title: string, files: string[], hunk_ids: string[] = []) => ({
+  title,
+  note: null,
+  files,
+  hunk_ids,
+});
+
+describe("order", () => {
+  it("puts folders before files in the tree", () => {
+    const names = ["z.rs", "src/b.rs", "a.rs", "src/sub/c.rs"];
+
+    expect(names.sort(treeCompare)).toEqual(["src/sub/c.rs", "src/b.rs", "a.rs", "z.rs"]);
+  });
+
+  it("follows the reading order and appends the rest in tree order", () => {
+    const files = [file("z.rs", [hunk("z")]), file("a.rs", [hunk("a")]), file("m.rs", [hunk("m")])];
+
+    const list = sections(files, [step("Base", ["m.rs"])], "reading", false, allKinds);
+
+    expect(paths(list)).toEqual([
+      ["Base", ["m.rs"]],
+      [null, ["a.rs", "z.rs"]],
+    ]);
+  });
+
+  it("gives an explicitly listed hunk to its own step", () => {
+    const files = [file("a.rs", [hunk("one"), hunk("two")])];
+    const steps = [step("Files", ["a.rs"]), step("Logic", [], ["two"])];
+
+    const list = sections(files, steps, "reading", false, allKinds);
+
+    expect(list.map((s) => s.files[0].hunks.map((h) => h.id))).toEqual([["one"], ["two"]]);
+  });
+
+  it("ignores the steps in the tree", () => {
+    const files = [file("b.rs", [hunk("b")]), file("a.rs", [hunk("a")])];
+
+    const list = sections(files, [step("Base", ["b.rs"])], "tree", false, allKinds);
+
+    expect(paths(list)).toEqual([[null, ["a.rs", "b.rs"]]]);
+  });
+});
+
+describe("display rules", () => {
+  const build = (files = [file("a.rs", [hunk("h")])], whitespace = false, groups = []) =>
+    rows(sections(files, [], "tree", whitespace, allKinds), groups);
+
+  it("expands significant and unexplained hunks", () => {
+    const files = [file("a.rs", [hunk("s", significant()), hunk("u")])];
+
+    expect(build(files).map((row) => row.type)).toEqual(["file", "hunk", "hunk"]);
+  });
+
+  it("collapses a refactor hunk to its description", () => {
+    const rowsOf = build([file("a.rs", [hunk("r", refactor("Renamed a to b"))])]);
+
+    expect(rowsOf[1]).toMatchObject({ type: "refactor", title: "Renamed a to b", places: 1 });
+  });
+
+  it("shows a refactor group as one entry", () => {
+    const files = [
+      file("a.rs", [hunk("1", refactor()), hunk("2", significant())]),
+      file("b.rs", [hunk("3", refactor())]),
+    ];
+    const groups = [{ title: "Rename send to deliver", hunk_ids: ["1", "2", "3"] }];
+
+    const result = rows(sections(files, [], "tree", false, allKinds), groups);
+
+    // The significant member stays in place, and `b.rs` needs no header of its own.
+    expect(result.map((row) => row.type)).toEqual(["refactor", "file", "hunk"]);
+    expect(result[0]).toMatchObject({ title: "Rename send to deliver", places: 2 });
+    expect(rowOf(result, "3")).toBe(result[0].key);
+  });
+
+  it("hides whitespace-only hunks until asked", () => {
+    const files = [file("a.rs", [{ ...hunk("w"), whitespace_only: true }])];
+
+    expect(build(files)).toEqual([]);
+    expect(build(files, true).map((row) => row.type)).toEqual(["file", "hunk"]);
+    expect(counts(files, false).unexplained).toBe(0);
+    expect(counts(files, true).unexplained).toBe(1);
+  });
+
+  it("collapses lock, generated and binary files to one line", () => {
+    const files = [
+      file("Cargo.lock", [hunk("l")], { noise: "lock" }),
+      file("logo.png", [], { noise: "binary" }),
+    ];
+
+    expect(build(files).map((row) => row.type)).toEqual(["noise", "noise"]);
+  });
+
+  it("filters by kind", () => {
+    const files = [
+      file("a.rs", [hunk("s", significant()), hunk("r", refactor()), hunk("u")]),
+      file("logo.png", [], { noise: "binary" }),
+    ];
+
+    const list = sections(files, [], "tree", false, { ...allKinds, refactor: false });
+
+    expect(list[0].files.map((f) => f.hunks.map((h) => h.id))).toEqual([["s", "u"]]);
+  });
+
+  it("counts viewed significant hunks", () => {
+    const files = [
+      file("a.rs", [
+        { ...hunk("1", significant()), viewed: true },
+        hunk("2", significant()),
+        { ...hunk("3", refactor()), viewed: true },
+      ]),
+    ];
+
+    expect(progress(files, false)).toEqual({ viewed: 1, total: 2 });
+  });
+});
+
+describe("sides", () => {
+  it("rebuilds both sides and the changed ranges", () => {
+    expect(sides(" a\n-b\n+c\n d\n+e\n")).toEqual({
+      before: "a\nb\nd\n",
+      after: "a\nc\nd\ne\n",
+      changes: [
+        { fromA: 2, toA: 4, fromB: 2, toB: 4 },
+        { fromA: 6, toA: 6, fromB: 6, toB: 8 },
+      ],
+    });
+  });
+});

@@ -1,7 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { m } from "./lib/paraglide/messages.js";
-  import { listReviews, onReviewsChanged, repoName, type Review } from "./lib/reviews";
+  import {
+    listReviews,
+    markOpened,
+    onReviewsChanged,
+    repoName,
+    type Review,
+    type Source,
+  } from "./lib/reviews";
+  import ReviewPane from "./lib/ReviewPane.svelte";
 
   let reviews = $state<Review[]>([]);
   let selectedId = $state<number>();
@@ -22,15 +30,59 @@
     loaded = true;
   }
 
+  /** Takes the unread dot from a tab the user is looking at. */
+  async function open(review: Review | undefined) {
+    if (review?.state !== "unread") return;
+    try {
+      await markOpened(review.id);
+      await refresh();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function focused() {
+    // A missed notification is caught up as soon as the user returns.
+    await refresh();
+    await open(selected);
+  }
+
   onMount(() => {
-    refresh();
+    // Started hidden in the tray, nothing has been seen yet.
+    refresh().then(() => {
+      if (document.hasFocus()) open(selected);
+    });
     const unlisten = onReviewsChanged(refresh);
     return () => void unlisten.then((stop) => stop());
   });
+
+  function sourceBadge(source: Source): string {
+    switch (source.kind) {
+      case "pr":
+        return m.source_pr({ number: source.number });
+      case "branch":
+        return m.source_branch();
+      case "worktree":
+        return m.source_worktree();
+      case "range":
+        return m.source_range();
+      case "uncommitted":
+        return m.source_uncommitted();
+    }
+  }
+
+  const stateLabels: Record<string, () => string> = {
+    unread: m.state_unread,
+    in_review: m.state_in_review,
+    reviewed: m.state_reviewed,
+    merged: m.state_merged,
+    reverted: m.state_reverted,
+    closed: m.state_closed,
+    sent_back: m.state_sent_back,
+  };
 </script>
 
-<!-- A missed notification is caught up as soon as the user returns. -->
-<svelte:window onfocus={refresh} />
+<svelte:window onfocus={focused} />
 
 <!-- Agent text is untrusted: it is only ever rendered as plain text. -->
 <main>
@@ -44,20 +96,32 @@
         <button
           role="tab"
           aria-selected={review.id === selected.id}
-          onclick={() => (selectedId = review.id)}
+          onclick={() => {
+            selectedId = review.id;
+            open(review);
+          }}
         >
-          <span class="repo">{repoName(review.repo)}</span>
+          <span class="repo">
+            {#if review.state === "unread"}<span class="unread" aria-hidden="true">●</span>{/if}
+            {repoName(review.repo)}
+          </span>
           <span class="title">{review.title}</span>
+          <span class="badges">
+            <span class="badge">{sourceBadge(review.source)}</span>
+            <span class="badge">{stateLabels[review.state]?.() ?? review.state}</span>
+            {#if review.significant}
+              <span title={m.progress({ viewed: review.viewed, total: review.significant })}>
+                {review.viewed} / {review.significant}
+              </span>
+            {/if}
+          </span>
         </button>
       {/each}
     </div>
 
-    <article>
-      <header>
-        <h1>{selected.title}</h1>
-        <p class="summary">{selected.summary}</p>
-      </header>
-    </article>
+    {#key selected.id}
+      <ReviewPane review={selected} onviewed={refresh} />
+    {/key}
   {:else if loaded && !error}
     <div class="empty">
       <h1>{m.empty_title()}</h1>
@@ -73,8 +137,15 @@
     color-scheme: light dark;
   }
 
+  main {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
   .tabs {
     display: flex;
+    flex: none;
     overflow-x: auto;
     border-bottom: 1px solid #8886;
   }
@@ -104,12 +175,27 @@
     text-overflow: ellipsis;
   }
 
-  .repo {
+  .repo,
+  .badges {
     font-size: 12px;
     opacity: 0.7;
   }
 
-  header,
+  .badges {
+    display: flex;
+    gap: 6px;
+  }
+
+  .badge {
+    border: 1px solid #8886;
+    border-radius: 4px;
+    padding: 0 4px;
+  }
+
+  .unread {
+    color: #0969da;
+  }
+
   .empty,
   .error {
     padding: 0 20px;
@@ -117,11 +203,6 @@
 
   h1 {
     font-size: 18px;
-  }
-
-  .summary,
-  .title {
-    overflow-wrap: anywhere;
   }
 
   .empty {

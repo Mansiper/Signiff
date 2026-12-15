@@ -1,0 +1,159 @@
+//! What `repo` means, and the registry of local clones (`repos` table).
+
+use std::path::{Component, Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use git2::Repository;
+use rusqlite::{Connection, OptionalExtension, params};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepoRef {
+    /// Absolute path of a local clone, used as is.
+    LocalPath(String),
+    /// `owner/name`, mapped to a clone through the registry.
+    Remote(String),
+}
+
+impl RepoRef {
+    pub fn parse(repo: &str) -> Result<Self> {
+        let repo = repo.trim();
+        if Path::new(repo).is_absolute() {
+            return Ok(Self::LocalPath(normalize_path(repo)));
+        }
+        let valid_part = |part: &str| {
+            !matches!(part, "" | "." | "..")
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        };
+        match repo.split_once('/') {
+            Some((owner, name)) if valid_part(owner) && valid_part(name) => {
+                Ok(Self::Remote(repo.to_owned()))
+            }
+            _ => bail!("`repo` must be an absolute path or `owner/name`, got {repo:?}"),
+        }
+    }
+}
+
+/// Rebuilt from components so that `/a/b`, `/a/b/` and `\` vs `/` are one path.
+pub fn normalize_path(path: &str) -> String {
+    let path: PathBuf = Path::new(path)
+        .components()
+        .filter(|c| *c != Component::CurDir)
+        .collect();
+    path.to_string_lossy().into_owned()
+}
+
+/// The local clone to compute diffs in.
+pub fn local_path(conn: &Connection, repo: &RepoRef) -> Result<PathBuf> {
+    match repo {
+        RepoRef::LocalPath(path) => Ok(PathBuf::from(path)),
+        RepoRef::Remote(name) => {
+            let path: Option<String> = conn
+                .query_row(
+                    "SELECT local_path FROM repos WHERE remote = ?1 AND local_path IS NOT NULL",
+                    [name],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            path.map(PathBuf::from).with_context(|| {
+                format!("no local clone of {name} is known yet: pass its absolute path as `repo`")
+            })
+        }
+    }
+}
+
+/// The id of the repo's row, adding it if needed. A clone is registered under the
+/// `owner/name` of its `origin`, so that later calls may use that name.
+pub fn find_or_add(conn: &Connection, repo: &RepoRef) -> Result<i64> {
+    let (column, value) = match repo {
+        RepoRef::LocalPath(path) => ("local_path", path),
+        RepoRef::Remote(name) => ("remote", name),
+    };
+    conn.execute(
+        &format!("INSERT INTO repos ({column}) VALUES (?1) ON CONFLICT ({column}) DO NOTHING"),
+        [value],
+    )?;
+    let id = conn.query_row(
+        &format!("SELECT id FROM repos WHERE {column} = ?1"),
+        [value],
+        |row| row.get(0),
+    )?;
+    if let RepoRef::LocalPath(path) = repo
+        && let Some(name) = origin_name(Path::new(path))
+    {
+        // The first clone of a remote keeps the name.
+        conn.execute(
+            "UPDATE repos SET remote = ?1
+             WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM repos WHERE remote = ?1)",
+            params![name, id],
+        )?;
+    }
+    Ok(id)
+}
+
+fn origin_name(path: &Path) -> Option<String> {
+    let repo = Repository::open(path).ok()?;
+    let origin = repo.find_remote("origin").ok()?;
+    remote_name(origin.url().ok()?)
+}
+
+/// `owner/name` of a remote URL (`https://host/owner/name.git`, `git@host:owner/name`).
+fn remote_name(url: &str) -> Option<String> {
+    let url = url.trim_end_matches('/');
+    let url = url.strip_suffix(".git").unwrap_or(url);
+    let path = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/')?.1,
+        None => url.split_once(':')?.1,
+    };
+    match RepoRef::parse(path) {
+        Ok(RepoRef::Remote(name)) => Some(name),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+    use crate::testing::TestRepo;
+
+    #[test]
+    fn reads_owner_and_name_from_remote_urls() {
+        assert_eq!(
+            remote_name("https://github.com/owner/name.git").as_deref(),
+            Some("owner/name")
+        );
+        assert_eq!(
+            remote_name("git@github.com:owner/name").as_deref(),
+            Some("owner/name")
+        );
+        assert_eq!(remote_name("C:\\code\\name"), None);
+    }
+
+    #[test]
+    fn a_used_clone_is_found_by_its_remote_name() {
+        let data = tempfile::tempdir().unwrap();
+        let conn = db::open(data.path()).unwrap();
+        let repo = TestRepo::new();
+        repo.open()
+            .remote("origin", "https://github.com/owner/name.git")
+            .unwrap();
+        let name = RepoRef::parse("owner/name").unwrap();
+        assert!(local_path(&conn, &name).is_err());
+
+        let path = RepoRef::parse(repo.path().to_str().unwrap()).unwrap();
+        find_or_add(&conn, &path).unwrap();
+
+        assert_eq!(
+            local_path(&conn, &name).unwrap(),
+            local_path(&conn, &path).unwrap()
+        );
+    }
+
+    #[test]
+    fn rejects_relative_paths() {
+        assert!(RepoRef::parse("relative/path/here").is_err());
+        assert!(RepoRef::parse("../name").is_err());
+    }
+}

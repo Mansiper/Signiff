@@ -86,6 +86,32 @@ impl Drop for Client {
     }
 }
 
+/// A repository with `feature/x` changing one file.
+fn repository() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    git(dir.path(), &["init", "--initial-branch=main"]);
+    std::fs::write(dir.path().join("a.txt"), "a\n").unwrap();
+    git(dir.path(), &["add", "."]);
+    git(dir.path(), &["commit", "-m", "first"]);
+    git(dir.path(), &["switch", "-c", "feature/x"]);
+    std::fs::write(dir.path().join("a.txt"), "b\n").unwrap();
+    git(dir.path(), &["commit", "-am", "second"]);
+    dir
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
 fn review_arguments(repo: &Path) -> Value {
     json!({
         "repo": repo,
@@ -124,9 +150,10 @@ fn lists_the_five_tools() {
 #[test]
 fn keeps_a_review_published_while_the_app_is_closed() {
     let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
     let mut client = Client::start(dir.path());
 
-    let result = client.call("publish_review", review_arguments(dir.path()));
+    let result = client.call("publish_review", review_arguments(repo.path()));
     assert_ne!(result["isError"], true, "{result}");
     drop(client);
 
@@ -140,12 +167,13 @@ fn keeps_a_review_published_while_the_app_is_closed() {
 #[test]
 fn notifies_a_running_app() {
     let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
     let server = notify::Server::bind(dir.path()).unwrap();
     let (sender, received) = mpsc::channel();
     std::thread::spawn(move || server.serve(move |id| sender.send(id).unwrap()));
     let mut client = Client::start(dir.path());
 
-    let result = client.call("publish_review", review_arguments(dir.path()));
+    let result = client.call("publish_review", review_arguments(repo.path()));
 
     let id = received.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(result["structuredContent"]["review_id"], id);
@@ -154,9 +182,10 @@ fn notifies_a_running_app() {
 #[test]
 fn reports_errors_the_agent_can_act_on() {
     let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
     let mut client = Client::start(dir.path());
 
-    let mut arguments = review_arguments(dir.path());
+    let mut arguments = review_arguments(repo.path());
     arguments["task"]["summary"] = json!(" ");
     let result = client.call("publish_review", arguments);
 
@@ -167,5 +196,55 @@ fn reports_errors_the_agent_can_act_on() {
             .as_str()
             .unwrap()
             .contains("task.summary")
+    );
+}
+
+#[test]
+fn publishes_annotations_for_the_hunks_of_get_diff() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
+    let mut client = Client::start(dir.path());
+
+    let diff = client.call(
+        "get_diff",
+        json!({ "repo": repo.path(), "source": { "kind": "branch", "branch": "feature/x" } }),
+    );
+    let file = &diff["structuredContent"]["files"][0];
+    assert_eq!(file["path"], "a.txt", "{diff}");
+    assert_eq!(file["status"], "modified");
+    assert_eq!(file["hunks"][0]["text"], "-a\n+b\n");
+    let mut arguments = review_arguments(repo.path());
+    arguments["annotations"] = json!([{
+        "hunk_id": file["hunks"][0]["id"],
+        "kind": "significant",
+        "what": "Writes b",
+        "why": "The task asked for it",
+    }]);
+    let result = client.call("publish_review", arguments);
+
+    assert_eq!(result["structuredContent"]["revision"], 1, "{result}");
+    assert_eq!(result["structuredContent"]["coverage"]["annotated"], 1);
+    assert_eq!(result["structuredContent"]["coverage"]["total"], 1);
+}
+
+#[test]
+fn lists_the_valid_ids_for_an_unknown_hunk() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
+    let mut client = Client::start(dir.path());
+
+    let mut arguments = review_arguments(repo.path());
+    arguments["annotations"] =
+        json!([{ "hunk_id": "h_nope", "kind": "refactor", "what": "Renamed" }]);
+    let result = client.call("publish_review", arguments);
+
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(result["structuredContent"]["error"], "unknown_hunk_ids");
+    assert_eq!(
+        result["structuredContent"]["valid_hunk_ids"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
     );
 }
