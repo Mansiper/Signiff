@@ -1,0 +1,623 @@
+<script lang="ts" module>
+  import { allKinds, type Filters, type Order } from "./display";
+
+  /** What the user chose in each tab, kept while the app runs. */
+  interface TabView {
+    order?: Order;
+    showWhitespace: boolean;
+    filters: Filters;
+  }
+  const tabs = new Map<number, TabView>();
+  const SPLIT_KEY = "signiff.split";
+</script>
+
+<script lang="ts">
+  import { m } from "./paraglide/messages.js";
+  import { counts, progress, rowOf, rows, sections, treeCompare, type Kind } from "./display";
+  import HunkDiff from "./HunkDiff.svelte";
+  import {
+    getChanges,
+    getRevision,
+    newVersion,
+    setViewed,
+    type DiffFile,
+    type Hunk,
+    type Review,
+    type Revision,
+  } from "./reviews";
+
+  interface Props {
+    review: Review;
+    /** Called when the tab's progress changes. */
+    onviewed: () => void;
+  }
+  let { review, onviewed }: Props = $props();
+
+  let revision = $state<Revision | null>(null);
+  let selected = $state<number>();
+  /** The changes between two revisions, shown instead of the review. */
+  let compare = $state<{ from: number; to?: number; files: DiffFile[] }>();
+  let moved = $state(false);
+  let error = $state("");
+  let loaded = $state(false);
+  let expanded = $state<Record<string, boolean>>({});
+  let split = $state(localStorage.getItem(SPLIT_KEY) === "true");
+  let pane = $state<HTMLElement>();
+
+  // The component is recreated for every tab, so the initial value is enough.
+  // svelte-ignore state_referenced_locally
+  const tab = tabs.get(review.id) ?? { showWhitespace: false, filters: { ...allKinds } };
+  // svelte-ignore state_referenced_locally
+  tabs.set(review.id, tab);
+  let chosenOrder = $state(tab.order);
+  let showWhitespace = $state(tab.showWhitespace);
+  let filters = $state({ ...tab.filters });
+  $effect(() => {
+    Object.assign(tab, { order: chosenOrder, showWhitespace, filters: { ...filters } });
+  });
+
+  const files = $derived(revision?.files ?? []);
+  const steps = $derived(revision?.reading_order ?? []);
+  const order = $derived<Order>(steps.length === 0 ? "tree" : (chosenOrder ?? "reading"));
+  const list = $derived(sections(files, steps, order, showWhitespace, filters));
+  const diffRows = $derived(rows(list, revision?.groups ?? []));
+  const count = $derived(counts(files, showWhitespace));
+  const viewed = $derived(progress(files, showWhitespace));
+  const compared = $derived(sections(compare?.files ?? [], [], "tree", showWhitespace, allKinds));
+
+  const kinds: [Kind, () => string][] = [
+    ["significant", m.significant],
+    ["refactor", m.refactor],
+    ["unexplained", m.unexplained],
+  ];
+  const noiseLabel = {
+    lock: m.noise_lock,
+    generated: m.noise_generated,
+    binary: m.noise_binary,
+  };
+
+  // Reload for a new revision or another choice in the selector, not for every refresh of
+  // the inbox: that would rebuild the diff under the user.
+  const id = $derived(review.id);
+  const version = $derived(`${review.revision}:${review.updated_at}`);
+  let request = 0;
+  $effect(() => {
+    void version;
+    load(id, selected);
+  });
+
+  async function load(id: number, number?: number) {
+    const current = ++request;
+    try {
+      const [next, head] = await Promise.all([getRevision(id, number), newVersion(id)]);
+      if (current !== request) return;
+      revision = next;
+      moved = head !== null;
+      error = "";
+    } catch (e) {
+      if (current !== request) return;
+      error = String(e);
+    }
+    loaded = true;
+  }
+
+  async function checkMoved() {
+    try {
+      moved = (await newVersion(review.id)) !== null;
+    } catch {
+      // The load error, if any, is already shown.
+    }
+  }
+
+  async function showChanges(from: number, to?: number) {
+    try {
+      const changed = await getChanges(review.id, from, to);
+      const plain = changed.map((file) => ({
+        ...file,
+        hunks: file.hunks.map((hunk) => ({ ...hunk, annotation: null, viewed: false })),
+      }));
+      compare = { from, to, files: plain };
+      error = "";
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function select(number: number) {
+    compare = undefined;
+    const latest = revision?.revisions.at(-1)?.number;
+    selected = number === latest ? undefined : number;
+  }
+
+  async function toggleViewed(hunk: Hunk) {
+    hunk.viewed = !hunk.viewed;
+    try {
+      await setViewed(review.id, revision!.number, hunk.id, hunk.viewed);
+      onviewed();
+    } catch (e) {
+      hunk.viewed = !hunk.viewed;
+      error = String(e);
+    }
+  }
+
+  function jump(hunkId: string | undefined, path: string) {
+    const key = hunkId
+      ? rowOf(diffRows, hunkId)
+      : diffRows.find((row) => "file" in row && row.file.path === path)?.key;
+    if (!key) return;
+    expanded[key] = true;
+    const target = [...pane!.querySelectorAll<HTMLElement>("[data-row]")].find(
+      (element) => element.dataset.row === key,
+    );
+    target?.scrollIntoView?.({ block: "start" });
+  }
+
+  const fileName = (path: string) => path.split("/").pop()!;
+  const folderName = (path: string) => path.split("/").slice(0, -1).join("/");
+  const title = (file: DiffFile) =>
+    file.old_path ? `${file.old_path} → ${file.path}` : file.path;
+
+  function setSplit(value: boolean) {
+    split = value;
+    localStorage.setItem(SPLIT_KEY, String(value));
+  }
+</script>
+
+<svelte:window onfocus={checkMoved} />
+
+{#snippet hunkView(hunk: Hunk, annotated: boolean)}
+  <div class="hunk" class:unexplained={annotated && !hunk.annotation}>
+    <div class="code">
+      <div class="range">{hunk.header}</div>
+      <HunkDiff {hunk} {split} />
+    </div>
+    {#if annotated}
+      <aside class="annotation">
+        {#if hunk.annotation}
+          <p class="what">{hunk.annotation.what}</p>
+          {#if hunk.annotation.why}
+            <p class="why">{hunk.annotation.why}</p>
+          {/if}
+          {#if hunk.annotation.from_previous}
+            <p class="muted">{m.from_previous()}</p>
+          {/if}
+        {:else}
+          <p class="label">{m.no_explanation()}</p>
+        {/if}
+        <label>
+          <input type="checkbox" checked={hunk.viewed} onchange={() => toggleViewed(hunk)} />
+          {m.viewed()}
+        </label>
+      </aside>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet collapsed(key: string, label: string, note: string)}
+  <button
+    class="collapsed"
+    aria-expanded={!!expanded[key]}
+    onclick={() => (expanded[key] = !expanded[key])}
+  >
+    <span aria-hidden="true">{expanded[key] ? "▾" : "▸"}</span>
+    <span>{label}</span>
+    <span class="muted">{note}</span>
+  </button>
+{/snippet}
+
+{#snippet changeList(entries: (typeof list)[number]["files"])}
+  {#each entries as { file, hunks }, index (file.path)}
+    {#if order === "tree" && folderName(file.path) && (index === 0 || folderName(entries[index - 1].file.path) !== folderName(file.path))}
+      <li class="folder">{folderName(file.path)}/</li>
+    {/if}
+    <li class:nested={order === "tree" && folderName(file.path)}>
+      <button class="link" title={title(file)} onclick={() => jump(hunks[0]?.id, file.path)}>
+        {order === "tree" ? fileName(file.path) : file.path}
+      </button>
+      {#each hunks as hunk (hunk.id)}
+        <button
+          class="dot {hunk.annotation?.kind ?? 'unexplained'}"
+          class:seen={hunk.viewed}
+          aria-label="{file.path} {hunk.header}"
+          title={hunk.annotation?.what ?? m.no_explanation()}
+          onclick={() => jump(hunk.id, file.path)}
+        ></button>
+      {/each}
+    </li>
+  {/each}
+{/snippet}
+
+<article>
+  <header>
+    <h1>{review.title}</h1>
+    <p class="summary">{review.summary}</p>
+    <p class="meta">
+      {#if review.link}<span class="url">{review.link}</span>{/if}
+      {#if review.agent_name}<span>{review.agent_name}</span>{/if}
+      <time>{new Date(review.updated_at * 1000).toLocaleString()}</time>
+      {#if revision}
+        <label>
+          {m.revision()}
+          <select
+            value={revision.number}
+            onchange={(event) => select(Number(event.currentTarget.value))}
+          >
+            {#each revision.revisions as item (item.number)}
+              <option value={item.number}>{item.number} · {item.head_sha.slice(0, 7)}</option>
+            {/each}
+          </select>
+        </label>
+        {#if revision.number > 1}
+          <button onclick={() => showChanges(revision!.number - 1, revision!.number)}>
+            {m.since_previous()}
+          </button>
+        {/if}
+      {/if}
+    </p>
+    {#if moved && revision}
+      <p class="banner" role="status">
+        {m.new_version()}
+        <button onclick={() => showChanges(revision!.revisions.at(-1)!.number)}>
+          {m.show_changes()}
+        </button>
+      </p>
+    {/if}
+    {#if error}
+      <p class="error" role="alert">{m.load_failed()} {error}</p>
+    {/if}
+  </header>
+
+  {#if revision}
+    <div class="toolbar">
+      {#if !compare}
+        {#each kinds as [kind, label] (kind)}
+          <button
+            class="filter {kind}"
+            aria-pressed={filters[kind]}
+            onclick={() => (filters[kind] = !filters[kind])}
+          >
+            {label()} {count[kind]}
+          </button>
+        {/each}
+        <span>{m.progress({ viewed: viewed.viewed, total: viewed.total })}</span>
+      {/if}
+      <label>
+        <input type="checkbox" bind:checked={showWhitespace} />
+        {m.show_whitespace()}
+      </label>
+      <span class="switch">
+        <button aria-pressed={!split} onclick={() => setSplit(false)}>{m.unified()}</button>
+        <button aria-pressed={split} onclick={() => setSplit(true)}>{m.split()}</button>
+      </span>
+    </div>
+
+    {#if compare}
+      <div class="diffs compare">
+        <p class="banner">
+          {compare.to
+            ? m.comparing_revisions({ from: compare.from, to: compare.to })
+            : m.comparing_current({ from: compare.from })}
+          <button onclick={() => (compare = undefined)}>{m.back()}</button>
+        </p>
+        {#each compared.flatMap((section) => section.files) as { file, hunks } (file.path)}
+          {#if file.noise || hunks.length === 0}
+            {@render collapsed(
+              `compare-${file.path}`,
+              title(file),
+              file.noise ? noiseLabel[file.noise]() : m.no_content_changes(),
+            )}
+          {:else}
+            <h2>{title(file)}</h2>
+          {/if}
+          {#if (!file.noise && hunks.length) || expanded[`compare-${file.path}`]}
+            {#each hunks as hunk (hunk.id)}
+              {@render hunkView(hunk, false)}
+            {/each}
+          {/if}
+        {:else}
+          <p class="muted">{m.nothing_to_show()}</p>
+        {/each}
+      </div>
+    {:else}
+      <div class="body">
+        <nav aria-label={m.changes()}>
+          {#if steps.length}
+            <span class="switch">
+              <button aria-pressed={order === "reading"} onclick={() => (chosenOrder = "reading")}>
+                {m.reading_order()}
+              </button>
+              <button aria-pressed={order === "tree"} onclick={() => (chosenOrder = "tree")}>
+                {m.directory_tree()}
+              </button>
+            </span>
+          {/if}
+          {#each list as section, index (index)}
+            {#if order === "reading"}
+              <h3>
+                {section.step
+                  ? `${section.step.number}. ${section.step.title}`
+                  : m.other_changes()}
+              </h3>
+              {#if section.step?.note}<p class="muted">{section.step.note}</p>{/if}
+            {/if}
+            <ul>{@render changeList(section.files)}</ul>
+          {/each}
+        </nav>
+
+        <div class="diffs" bind:this={pane}>
+          {#each diffRows as row (row.key)}
+            <section data-row={row.key}>
+              {#if row.type === "step"}
+                <h2 class="step">
+                  {row.number ? `${row.number}. ${row.title}` : m.other_changes()}
+                </h2>
+                {#if row.note}<p class="muted">{row.note}</p>{/if}
+              {:else if row.type === "file"}
+                <h2>{title(row.file)}</h2>
+              {:else if row.type === "hunk"}
+                {@render hunkView(row.hunk, true)}
+              {:else if row.type === "refactor"}
+                {@render collapsed(
+                  row.key,
+                  row.title,
+                  row.places > 1 ? m.places({ count: row.places }) : "",
+                )}
+                {#if expanded[row.key]}
+                  {#each row.members as { file, hunk } (hunk.id)}
+                    <p class="muted path">{file.path}</p>
+                    {@render hunkView(hunk, true)}
+                  {/each}
+                {/if}
+              {:else}
+                {@render collapsed(
+                  row.key,
+                  title(row.file),
+                  row.file.noise
+                    ? noiseLabel[row.file.noise]()
+                    : row.file.status === "renamed"
+                      ? m.renamed()
+                      : m.no_content_changes(),
+                )}
+                {#if expanded[row.key]}
+                  {#each row.hunks as hunk (hunk.id)}
+                    {@render hunkView(hunk, true)}
+                  {/each}
+                {/if}
+              {/if}
+            </section>
+          {:else}
+            <p class="muted">{m.nothing_to_show()}</p>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  {:else if loaded && !error}
+    <p class="muted notice">{m.no_diff()}</p>
+  {/if}
+</article>
+
+<style>
+  article {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+
+  header,
+  .toolbar,
+  .notice {
+    padding: 0 20px;
+  }
+
+  h1 {
+    font-size: 18px;
+    margin: 10px 0 4px;
+  }
+
+  h2 {
+    font-size: 13px;
+    margin: 16px 0 6px;
+    overflow-wrap: anywhere;
+  }
+
+  h2.step {
+    font-size: 15px;
+  }
+
+  h3 {
+    font-size: 13px;
+    margin: 10px 0 2px;
+  }
+
+  .summary,
+  h1,
+  h3,
+  .url,
+  .what,
+  .why,
+  .collapsed span,
+  nav p {
+    overflow-wrap: anywhere;
+  }
+
+  .summary,
+  .what,
+  .why {
+    white-space: pre-wrap;
+  }
+
+  .meta,
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+
+  .meta {
+    font-size: 12px;
+    margin: 4px 0;
+  }
+
+  .url {
+    user-select: all;
+  }
+
+  .toolbar {
+    padding-block: 6px;
+    border-block: 1px solid #8884;
+  }
+
+  button {
+    border: 1px solid #8886;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button[aria-pressed="true"] {
+    background: #8884;
+  }
+
+  .banner {
+    background: #bf87002a;
+    border-radius: 4px;
+    padding: 4px 8px;
+  }
+
+  .body {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+  }
+
+  nav {
+    flex: 0 0 240px;
+    overflow: auto;
+    padding: 8px 12px;
+    border-right: 1px solid #8884;
+  }
+
+  ul {
+    list-style: none;
+    margin: 4px 0;
+    padding: 0;
+  }
+
+  li {
+    overflow-wrap: anywhere;
+  }
+
+  .nested {
+    padding-left: 12px;
+  }
+
+  .folder {
+    opacity: 0.7;
+  }
+
+  button.link {
+    border: 0;
+    padding: 0;
+    text-align: left;
+  }
+
+  button.dot {
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    margin-left: 3px;
+    border-radius: 50%;
+    border: 2px solid #0969da;
+    background: #0969da;
+  }
+
+  button.dot.refactor {
+    border-color: #8888;
+    background: #8888;
+  }
+
+  button.dot.unexplained {
+    border-color: #bf8700;
+    background: #bf8700;
+  }
+
+  button.dot.seen {
+    background: none;
+  }
+
+  .diffs {
+    flex: 1;
+    min-width: 0;
+    overflow: auto;
+    padding: 0 12px 40px;
+  }
+
+  .hunk {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    border: 1px solid #8884;
+    border-radius: 4px;
+    margin-bottom: 8px;
+  }
+
+  .compare .hunk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hunk.unexplained {
+    border-color: #bf8700;
+    box-shadow: inset 3px 0 #bf8700;
+  }
+
+  .code {
+    min-width: 0;
+  }
+
+  .range,
+  .path {
+    font: 11px ui-monospace, monospace;
+    opacity: 0.6;
+    padding: 2px 6px;
+  }
+
+  .annotation {
+    border-left: 1px solid #8884;
+    padding: 4px 10px;
+    font-size: 13px;
+  }
+
+  .annotation p {
+    margin: 2px 0 6px;
+  }
+
+  .why {
+    opacity: 0.8;
+  }
+
+  .label {
+    color: #bf8700;
+    font-weight: 600;
+  }
+
+  .collapsed {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 8px;
+    padding: 4px 8px;
+    text-align: left;
+    opacity: 0.8;
+  }
+
+  .muted {
+    opacity: 0.6;
+  }
+
+  .error {
+    color: #d1242f;
+  }
+</style>

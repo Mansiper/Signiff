@@ -20,6 +20,8 @@ pub enum WhenAppClosed {
 #[serde(default)]
 pub struct Settings {
     pub when_app_closed: WhenAppClosed,
+    /// Extra globs of files whose indentation is never hidden as whitespace.
+    pub indentation_sensitive: Vec<String>,
 }
 
 impl Settings {

@@ -9,7 +9,10 @@ use rusqlite::{Connection, TransactionBehavior};
 pub const FILE_NAME: &str = "signiff.db";
 
 /// Versioned SQL; the index + 1 is the `user_version` it produces. Append only.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_initial.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_initial.sql"),
+    include_str!("../migrations/0002_revisions.sql"),
+];
 
 /// Opens the database in `data_dir` and brings its schema up to date.
 pub fn open(data_dir: &Path) -> Result<Connection> {

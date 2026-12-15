@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App.svelte";
+import { file, hunk, refactor, review, revision, significant } from "./lib/fixtures";
 import { repoName } from "./lib/reviews";
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn(), changed: () => {} }));
@@ -12,17 +13,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 
-const review = (id: number, title: string) => ({
-  id,
-  repo: "C:\\code\\shop",
-  source: { kind: "branch", branch: "feature/x" },
-  title,
-  summary: `Summary of ${title}`,
-  link: null,
-  agent_name: "claude-code",
-  state: "unread",
-  updated_at: 0,
-});
+/** Answers each command from `replies`. */
+function answer(replies: Record<string, unknown>) {
+  tauri.invoke.mockImplementation((command: string) =>
+    Promise.resolve(structuredClone(replies[command] ?? null)),
+  );
+}
 
 describe("inbox", () => {
   beforeEach(() => {
@@ -30,17 +26,17 @@ describe("inbox", () => {
   });
 
   it("shows the empty state", async () => {
-    tauri.invoke.mockResolvedValue([]);
+    answer({ list_reviews: [] });
     render(App);
     expect(await screen.findByText("No reviews yet")).toBeTruthy();
   });
 
   it("adds a tab for a new review and keeps the open one", async () => {
-    tauri.invoke.mockResolvedValue([review(1, "First")]);
+    answer({ list_reviews: [review(1, "First")] });
     render(App);
     await screen.findByText("Summary of First");
 
-    tauri.invoke.mockResolvedValue([review(2, "Second"), review(1, "First")]);
+    answer({ list_reviews: [review(2, "Second"), review(1, "First")] });
     tauri.changed();
 
     await vi.waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
@@ -48,17 +44,125 @@ describe("inbox", () => {
     expect(screen.queryByText("Summary of Second")).toBeNull();
   });
 
+  it("shows source, state and progress on the tab, and reads it when clicked", async () => {
+    answer({ list_reviews: [review(1, "First", { significant: 12, viewed: 7 })] });
+    render(App);
+    const tab = await screen.findByRole("tab");
+
+    expect(tab.textContent).toContain("branch");
+    expect(tab.textContent).toContain("unread");
+    expect(tab.textContent).toContain("7 / 12");
+    await fireEvent.click(tab);
+
+    expect(tauri.invoke).toHaveBeenCalledWith("mark_opened", { reviewId: 1 });
+  });
+
   it("renders agent text as text, not HTML", async () => {
-    tauri.invoke.mockResolvedValue([review(1, "<img src=x>")]);
+    const annotation = significant("<img src=x>");
+    answer({
+      list_reviews: [review(1, "<img src=y>")],
+      get_revision: revision([file("a.rs", [hunk("h", annotation)])]),
+    });
     const { container } = render(App);
-    await screen.findByRole("heading", { name: "<img src=x>" });
-    expect(container.querySelector("img")).toBeNull();
+    await screen.findByText("<img src=x>", { selector: "p" });
+    expect(screen.getByRole("heading", { name: "<img src=y>" })).toBeTruthy();
+    expect(container.querySelector("img:not(.cm-widgetBuffer)")).toBeNull();
   });
 
   it("reports a load error", async () => {
     tauri.invoke.mockRejectedValue("database is locked");
     render(App);
     expect((await screen.findByRole("alert")).textContent).toContain("database is locked");
+  });
+});
+
+describe("review", () => {
+  const files = [
+    file("src/a.rs", [hunk("s", significant("Retries delivery")), hunk("u")]),
+    file("src/b.rs", [hunk("r", refactor("Renamed send"))]),
+    file("Cargo.lock", [hunk("l")], { noise: "lock" }),
+  ];
+
+  beforeEach(() => {
+    tauri.invoke.mockReset();
+    localStorage.clear();
+  });
+
+  async function open(id: number, extra = {}, replies = {}) {
+    answer({
+      list_reviews: [review(id, "First")],
+      get_revision: revision(files, extra),
+      ...replies,
+    });
+    const view = render(App);
+    await screen.findByText("Retries delivery", { selector: "p" });
+    return view;
+  }
+
+  it("explains hunks, labels unexplained ones and collapses the rest", async () => {
+    const { container } = await open(10);
+
+    expect(screen.getByText("The provider drops calls")).toBeTruthy();
+    expect(screen.getByText("no explanation")).toBeTruthy();
+    expect(screen.getByText("lock file")).toBeTruthy();
+    expect(container.querySelectorAll(".cm-editor")).toHaveLength(2);
+
+    await fireEvent.click(screen.getByRole("button", { name: /Renamed send/ }));
+
+    expect(container.querySelectorAll(".cm-editor")).toHaveLength(3);
+  });
+
+  it("shows both sides in the split view", async () => {
+    const { container } = await open(11);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Split" }));
+
+    await vi.waitFor(() => expect(container.querySelector(".cm-mergeView")).toBeTruthy());
+    expect(container.textContent).toContain("old s");
+    expect(container.textContent).toContain("new s");
+  });
+
+  it("starts with the reading order when there is one", async () => {
+    const step = { title: "New entity", note: "Used below", files: ["src/b.rs"], hunk_ids: [] };
+
+    await open(12, { reading_order: [step] });
+
+    expect(screen.getByRole("button", { name: "Reading order" }).ariaPressed).toBe("true");
+    expect(screen.getByRole("heading", { level: 3, name: "1. New entity" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Directory tree" }));
+    expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+  });
+
+  it("saves a viewed mark and counts it", async () => {
+    await open(13);
+
+    await fireEvent.click(screen.getAllByRole("checkbox", { name: "Viewed" })[0]);
+
+    expect(tauri.invoke).toHaveBeenCalledWith("set_viewed", {
+      reviewId: 13,
+      number: 1,
+      hunkId: "s",
+      viewed: true,
+    });
+    expect(screen.getByText("1 / 1 significant viewed")).toBeTruthy();
+    // Refreshing the tab's progress must not reload the diff under the user.
+    await vi.waitFor(() =>
+      expect(tauri.invoke.mock.calls.filter(([c]) => c === "list_reviews")).toHaveLength(2),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(tauri.invoke.mock.calls.filter(([c]) => c === "get_revision")).toHaveLength(1);
+  });
+
+  it("offers the changes of a moved branch", async () => {
+    const changed = [file("src/c.rs", [hunk("c")])];
+    await open(14, {}, { new_version: "b".repeat(40), get_changes: changed });
+    expect(screen.getByRole("status").textContent).toContain("New version available");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Show changes" }));
+
+    expect(await screen.findByText("Changes since revision 1")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "src/c.rs" })).toBeTruthy();
+    expect(screen.queryByText("no explanation")).toBeNull();
   });
 });
 

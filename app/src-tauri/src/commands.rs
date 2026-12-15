@@ -1,0 +1,63 @@
+//! What the UI can ask for. All logic is in `core`.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use rusqlite::Connection;
+use signiff_core::diff::FileDiff;
+use signiff_core::reviews::{self, Review};
+use signiff_core::settings::Settings;
+use signiff_core::view::{self, RevisionView};
+use signiff_core::{db, paths};
+
+/// Runs `run` on the database and turns errors into text for the UI.
+fn with_db<T>(run: impl FnOnce(&Connection, PathBuf) -> Result<T>) -> Result<T, String> {
+    let load = || {
+        let dir = paths::data_dir()?;
+        run(&db::open(&dir)?, dir)
+    };
+    load().map_err(|error| format!("{error:#}"))
+}
+
+// `async`: git and database work must not block the window.
+
+#[tauri::command(async)]
+pub fn list_reviews() -> Result<Vec<Review>, String> {
+    with_db(|conn, _| reviews::list(conn))
+}
+
+#[tauri::command(async)]
+pub fn mark_opened(review_id: i64) -> Result<(), String> {
+    with_db(|conn, _| reviews::mark_opened(conn, review_id))
+}
+
+#[tauri::command(async)]
+pub fn get_revision(review_id: i64, number: Option<i64>) -> Result<Option<RevisionView>, String> {
+    with_db(|conn, dir| {
+        let globs = Settings::load(&dir).indentation_sensitive;
+        view::revision(conn, review_id, number, &globs)
+    })
+}
+
+#[tauri::command(async)]
+pub fn set_viewed(
+    review_id: i64,
+    number: i64,
+    hunk_id: String,
+    viewed: bool,
+) -> Result<(), String> {
+    with_db(|conn, _| view::set_viewed(conn, review_id, number, &hunk_id, viewed))
+}
+
+#[tauri::command(async)]
+pub fn new_version(review_id: i64) -> Result<Option<String>, String> {
+    with_db(|conn, _| view::new_version(conn, review_id))
+}
+
+#[tauri::command(async)]
+pub fn get_changes(review_id: i64, from: i64, to: Option<i64>) -> Result<Vec<FileDiff>, String> {
+    with_db(|conn, dir| {
+        let globs = Settings::load(&dir).indentation_sensitive;
+        view::changes(conn, review_id, from, to, &globs)
+    })
+}

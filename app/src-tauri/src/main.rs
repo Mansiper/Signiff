@@ -1,21 +1,15 @@
 // No console window in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
 mod tray;
 
 use anyhow::Result;
-use signiff_core::reviews::{self, Review};
-use signiff_core::{db, notify, paths};
+use signiff_core::{notify, paths};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 
 /// Set by `signiff-mcp` when it starts the app for a new review.
 const HIDDEN_FLAG: &str = "--hidden";
-
-#[tauri::command]
-fn list_reviews() -> Result<Vec<Review>, String> {
-    let load = || -> Result<Vec<Review>> { reviews::list(&db::open(&paths::data_dir()?)?) };
-    load().map_err(|error| format!("{error:#}"))
-}
 
 fn starts_hidden(args: impl IntoIterator<Item = impl AsRef<str>>) -> bool {
     args.into_iter().any(|arg| arg.as_ref() == HIDDEN_FLAG)
@@ -49,7 +43,14 @@ fn main() {
                 show_main_window(app);
             }
         }))
-        .invoke_handler(tauri::generate_handler![list_reviews])
+        .invoke_handler(tauri::generate_handler![
+            commands::list_reviews,
+            commands::mark_opened,
+            commands::get_revision,
+            commands::set_viewed,
+            commands::new_version,
+            commands::get_changes,
+        ])
         .setup(|app| {
             tray::create(app.handle())?;
             // Without the socket the app still works; new reviews show up on focus.

@@ -3,9 +3,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+/// The description of a source; `git::DiffSource` resolves it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum DiffSource {
+pub enum SourceSpec {
     /// A GitHub pull request.
     Pr { number: u64 },
     /// A local branch against its base (default: the repo default branch).
@@ -31,4 +32,12 @@ pub enum DiffSource {
 
 fn default_true() -> bool {
     true
+}
+
+impl Default for SourceSpec {
+    fn default() -> Self {
+        Self::Uncommitted {
+            include_untracked: true,
+        }
+    }
 }

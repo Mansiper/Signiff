@@ -1,20 +1,28 @@
-//! The five `signiff` tools. Diffs, annotations and feedback are stubs until M2 and M4.
+//! The five `signiff` tools. Feedback is a stub until M4.
 
 use std::path::{Path, PathBuf};
+
+use anyhow::{Context, bail};
 
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{CallToolResult, Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use signiff_core::db;
+use signiff_core::diff::{self, FileDiff};
 use signiff_core::notify::{self, Delivery};
-use signiff_core::reviews::{self, NewReview};
+use signiff_core::publish::{
+    self, NewAnnotation, NewGroup, NewReview, Published, ReadingStep, UnknownHunks,
+};
 use signiff_core::settings::{Settings, WhenAppClosed};
-use signiff_core::source::DiffSource;
+use signiff_core::source::SourceSpec;
 
 use crate::launch;
+
+/// About 15k tokens of diff per page.
+const PAGE_BYTES: usize = 60_000;
 
 const INSTRUCTIONS: &str = "\
 Signiff collects finished work for the user to review later.
@@ -31,7 +39,7 @@ mod params {
     pub struct GetDiff {
         /// Absolute path of a local clone, or `owner/name`.
         pub repo: String,
-        pub source: DiffSource,
+        pub source: SourceSpec,
         /// Pagination cursor from the previous page.
         pub cursor: Option<String>,
     }
@@ -40,13 +48,13 @@ mod params {
     pub struct PublishReview {
         /// Absolute path of a local clone, or `owner/name`.
         pub repo: String,
-        pub source: DiffSource,
+        pub source: SourceSpec,
         pub task: Task,
         #[serde(default)]
-        pub annotations: Vec<Annotation>,
+        pub annotations: Vec<NewAnnotation>,
         /// Collapse one refactor spread over many hunks into one line.
         #[serde(default)]
-        pub groups: Vec<Group>,
+        pub groups: Vec<NewGroup>,
         /// Steps from foundational changes to the most complex logic.
         #[serde(default)]
         pub reading_order: Vec<ReadingStep>,
@@ -62,38 +70,6 @@ mod params {
         pub summary: String,
         /// Issue or ticket URL.
         pub link: Option<String>,
-    }
-
-    #[derive(Deserialize, JsonSchema)]
-    pub struct Annotation {
-        pub hunk_id: String,
-        pub kind: AnnotationKind,
-        pub what: String,
-        /// Required for `significant`; must not repeat `what`.
-        pub why: Option<String>,
-    }
-
-    #[derive(Deserialize, JsonSchema)]
-    #[serde(rename_all = "snake_case")]
-    pub enum AnnotationKind {
-        Significant,
-        Refactor,
-    }
-
-    #[derive(Deserialize, JsonSchema)]
-    pub struct Group {
-        pub title: String,
-        pub hunk_ids: Vec<String>,
-    }
-
-    #[derive(Deserialize, JsonSchema)]
-    pub struct ReadingStep {
-        pub title: String,
-        pub note: Option<String>,
-        #[serde(default)]
-        pub files: Vec<String>,
-        #[serde(default)]
-        pub hunk_ids: Vec<String>,
     }
 
     #[derive(Deserialize, JsonSchema)]
@@ -133,8 +109,11 @@ impl SigniffServer {
 #[tool_router]
 impl SigniffServer {
     #[tool(description = "Diff of a source with stable hunk IDs. Call before annotating.")]
-    async fn get_diff(&self, Parameters(_): Parameters<params::GetDiff>) -> CallToolResult {
-        not_implemented("get_diff", "Call `publish_review` without annotations.")
+    async fn get_diff(&self, Parameters(input): Parameters<params::GetDiff>) -> CallToolResult {
+        match get_diff(&self.data_dir, &input) {
+            Ok(page) => CallToolResult::structured(page),
+            Err(error) => failure("get_diff_failed", &format!("{error:#}")),
+        }
     }
 
     #[tool(description = "Publish a finished task for the user to review.")]
@@ -142,9 +121,6 @@ impl SigniffServer {
         &self,
         Parameters(input): Parameters<params::PublishReview>,
     ) -> CallToolResult {
-        let has_annotations = !input.annotations.is_empty()
-            || !input.groups.is_empty()
-            || !input.reading_order.is_empty();
         let review = NewReview {
             repo: input.repo,
             source: input.source,
@@ -152,29 +128,32 @@ impl SigniffServer {
             summary: input.task.summary,
             link: input.task.link,
             agent_name: input.agent.map(|agent| agent.name),
+            annotations: input.annotations,
+            groups: input.groups,
+            reading_order: input.reading_order,
+            merged_by_agent: input.merged_by_agent,
         };
-        let review_id = match save(&self.data_dir, &review) {
-            Ok(id) => id,
-            Err(error) => return failure("publish_failed", &format!("{error:#}")),
+        let mut published = match save(&self.data_dir, &review) {
+            Ok(published) => published,
+            Err(error) => {
+                return match error.downcast_ref::<UnknownHunks>() {
+                    Some(unknown) => CallToolResult::structured_error(json!({
+                        "error": "unknown_hunk_ids",
+                        "message": unknown.to_string(),
+                        "valid_hunk_ids": unknown.valid,
+                    })),
+                    None => failure("publish_failed", &format!("{error:#}")),
+                };
+            }
         };
 
-        let mut warnings =
-            vec!["This version does not compute diffs yet: only the task was saved.".to_owned()];
-        if has_annotations {
-            warnings.push("Annotations, groups and reading order were not stored.".to_owned());
-        }
         // The review is saved; failing to reach the app is only a warning.
-        if let Err(error) = announce(&self.data_dir, review_id) {
-            warnings.push(format!(
+        if let Err(error) = announce(&self.data_dir, published.review_id) {
+            published.warnings.push(format!(
                 "The review is saved, but the app was not notified: {error:#}"
             ));
         }
-        CallToolResult::structured(json!({
-            "review_id": review_id,
-            "revision": 0,
-            "coverage": { "annotated": 0, "total": 0, "unexplained_hunk_ids": [] },
-            "warnings": warnings,
-        }))
+        CallToolResult::structured(json!(published))
     }
 
     #[tool(description = "Pending feedback from the user for a repo. Call at task start.")]
@@ -206,9 +185,47 @@ impl ServerHandler for SigniffServer {
     }
 }
 
-fn save(data_dir: &Path, review: &NewReview) -> anyhow::Result<i64> {
+#[derive(Serialize)]
+struct DiffPage<'a> {
+    base_sha: String,
+    head_sha: String,
+    files: &'a [FileDiff],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<String>,
+}
+
+fn get_diff(data_dir: &Path, input: &params::GetDiff) -> anyhow::Result<Value> {
+    let conn = db::open(data_dir)?;
+    let globs = Settings::load(data_dir).indentation_sensitive;
+    let (snapshot, files) = publish::current_diff(&conn, &input.repo, &input.source, &globs)?;
+    let head_sha = snapshot.head.to_string();
+    // A cursor is only good for the diff it came from.
+    let start = match &input.cursor {
+        None => 0,
+        Some(cursor) => {
+            let (head, start) = cursor.split_once(':').context("invalid `cursor`")?;
+            if head != head_sha {
+                bail!("the diff changed since the first page: call again without `cursor`");
+            }
+            start.parse().context("invalid `cursor`")?
+        }
+    };
+    let (page, next) = diff::page(&files, start, PAGE_BYTES);
+    Ok(serde_json::to_value(DiffPage {
+        base_sha: snapshot.base.to_string(),
+        next_cursor: next.map(|next| format!("{head_sha}:{next}")),
+        head_sha,
+        files: page,
+    })?)
+}
+
+fn save(data_dir: &Path, review: &NewReview) -> anyhow::Result<Published> {
     let mut conn = db::open(data_dir)?;
-    reviews::publish(&mut conn, review)
+    publish::publish(
+        &mut conn,
+        review,
+        &Settings::load(data_dir).indentation_sensitive,
+    )
 }
 
 fn announce(data_dir: &Path, review_id: i64) -> anyhow::Result<()> {

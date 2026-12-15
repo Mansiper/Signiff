@@ -14,7 +14,10 @@ schemars.workspace = true
 dirs = "7"
 getrandom = "0.4"
 interprocess = "2.4"
-rusqlite = { version = "0.44", features = ["bundled"] }
+rusqlite.workspace = true
+git2 = { version = "0.21.0", default-features = false }
+imara-diff = "0.2.0"
+sha2 = "0.11.3"
 
 [target.'cfg(windows)'.dependencies]
 widestring = "1"
