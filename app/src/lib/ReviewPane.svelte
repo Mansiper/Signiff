@@ -18,7 +18,9 @@
   import {
     getChanges,
     getRevision,
+    isWebLink,
     newVersion,
+    openLink,
     setViewed,
     type DiffFile,
     type Hunk,
@@ -39,6 +41,7 @@
   let compare = $state<{ from: number; to?: number; files: DiffFile[] }>();
   let moved = $state(false);
   let error = $state("");
+  let linkError = $state("");
   let loaded = $state(false);
   let expanded = $state<Record<string, boolean>>({});
   let split = $state(localStorage.getItem(SPLIT_KEY) === "true");
@@ -127,6 +130,14 @@
     compare = undefined;
     const latest = revision?.revisions.at(-1)?.number;
     selected = number === latest ? undefined : number;
+  }
+
+  async function follow(link: string) {
+    try {
+      await openLink(link);
+    } catch (e) {
+      linkError = String(e);
+    }
   }
 
   async function toggleViewed(hunk: Hunk) {
@@ -232,7 +243,12 @@
     <h1>{review.title}</h1>
     <p class="summary">{review.summary}</p>
     <p class="meta">
-      {#if review.link}<span class="url">{review.link}</span>{/if}
+      {#if review.link && isWebLink(review.link)}
+        <!-- The whole address is the label: the user sees where it goes. -->
+        <button class="url link" onclick={() => follow(review.link!)}>{review.link}</button>
+      {:else if review.link}
+        <span class="url">{review.link}</span>
+      {/if}
       {#if review.agent_name}<span>{review.agent_name}</span>{/if}
       <time>{new Date(review.updated_at * 1000).toLocaleString()}</time>
       {#if revision}
@@ -264,6 +280,9 @@
     {/if}
     {#if error}
       <p class="error" role="alert">{m.load_failed()} {error}</p>
+    {/if}
+    {#if linkError}
+      <p class="error" role="alert">{m.link_failed()} {linkError}</p>
     {/if}
   </header>
 
@@ -460,8 +479,13 @@
     margin: 4px 0;
   }
 
-  .url {
+  span.url {
     user-select: all;
+  }
+
+  button.url {
+    color: #0969da;
+    text-decoration: underline;
   }
 
   .toolbar {

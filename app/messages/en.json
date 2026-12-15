@@ -46,6 +46,7 @@
   "no_content_changes": "no content changes",
   "nothing_to_show": "Nothing to show.",
   "no_diff": "This review has no diff.",
+  "link_failed": "Cannot open the link:",
   "tray_open": "Open Signiff",
   "tray_quit": "Quit"
 }

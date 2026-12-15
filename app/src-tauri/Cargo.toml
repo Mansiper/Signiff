@@ -19,4 +19,5 @@ rusqlite.workspace = true
 serde_json.workspace = true
 signiff-core.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 export type Source =
   | { kind: "pr"; number: number }
@@ -90,6 +91,12 @@ export const getChanges = (reviewId: number, from: number, to?: number) =>
 
 /** Calls `refresh` whenever `signiff-mcp` reports a new review. Returns the unsubscribe. */
 export const onReviewsChanged = (refresh: () => void) => listen("reviews-changed", refresh);
+
+/** Agent links are untrusted: only web addresses can be opened. */
+export const isWebLink = (link: string) => /^https?:\/\//i.test(link);
+
+/** Opens a web link in the user's browser. */
+export const openLink = (link: string) => openUrl(link);
 
 /** The last part of a local path; `owner/name` stays whole. */
 export function repoName(repo: string): string {
