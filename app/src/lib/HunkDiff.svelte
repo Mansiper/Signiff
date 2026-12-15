@@ -30,9 +30,9 @@
     theme,
   ];
 
-  /** Builds the editor only when it comes near the screen, so that large diffs stay fast. */
+  /** The editor exists only while it is near the screen, so that large diffs stay fast. */
   function diff(node: HTMLElement) {
-    let destroy = () => {};
+    let destroy: (() => void) | undefined;
     const create = () => {
       const { before, after, changes } = sides(hunk.text);
       // The core's line diff is shown as is, so that it matches the hunk IDs and annotations.
@@ -56,27 +56,35 @@
             ],
             parent: node,
           });
-      destroy = () => view.destroy();
+      destroy = () => {
+        view.destroy();
+        destroy = undefined;
+      };
     };
 
     if (typeof IntersectionObserver === "undefined") {
       create();
-      return () => destroy();
+      return () => destroy?.();
     }
     node.style.height = `${hunk.text.split("\n").length * LINE}px`;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect();
-          create();
+        if (entries.at(-1)!.isIntersecting) {
+          if (!destroy) create();
+        } else if (destroy) {
+          // The same height, so that nothing below moves.
+          node.style.height = `${node.offsetHeight}px`;
+          destroy();
+          node.replaceChildren();
         }
       },
-      { rootMargin: "600px" },
+      // The margin only reaches beyond the pane if the pane is the root.
+      { root: node.closest(".diffs"), rootMargin: "600px" },
     );
     observer.observe(node);
     return () => {
       observer.disconnect();
-      destroy();
+      destroy?.();
     };
   }
 </script>

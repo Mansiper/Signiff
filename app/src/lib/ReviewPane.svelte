@@ -76,12 +76,14 @@
     binary: m.noise_binary,
   };
 
-  // Reload for a new revision or another choice in the selector.
+  // Reload for a new revision or another choice in the selector, not for every refresh of
+  // the inbox: that would rebuild the diff under the user.
+  const id = $derived(review.id);
   const version = $derived(`${review.revision}:${review.updated_at}`);
   let request = 0;
   $effect(() => {
     void version;
-    load(review.id, selected);
+    load(id, selected);
   });
 
   async function load(id: number, number?: number) {

@@ -16,7 +16,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 /** Answers each command from `replies`. */
 function answer(replies: Record<string, unknown>) {
   tauri.invoke.mockImplementation((command: string) =>
-    Promise.resolve(replies[command] ?? null),
+    Promise.resolve(structuredClone(replies[command] ?? null)),
   );
 }
 
@@ -145,6 +145,12 @@ describe("review", () => {
       viewed: true,
     });
     expect(screen.getByText("1 / 1 significant viewed")).toBeTruthy();
+    // Refreshing the tab's progress must not reload the diff under the user.
+    await vi.waitFor(() =>
+      expect(tauri.invoke.mock.calls.filter(([c]) => c === "list_reviews")).toHaveLength(2),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(tauri.invoke.mock.calls.filter(([c]) => c === "get_revision")).toHaveLength(1);
   });
 
   it("offers the changes of a moved branch", async () => {
