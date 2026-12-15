@@ -1,0 +1,5 @@
+node_modules/
+dist/
+src/lib/paraglide/
+src-tauri/gen/
+project.inlang/cache/

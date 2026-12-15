@@ -1,0 +1,34 @@
+//! What is being reviewed.
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DiffSource {
+    /// A GitHub pull request.
+    Pr { number: u64 },
+    /// A local branch against its base (default: the repo default branch).
+    Branch {
+        branch: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
+    },
+    /// A commit range.
+    Range { base_sha: String, head_sha: String },
+    /// A git worktree.
+    Worktree {
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
+    },
+    /// Uncommitted changes of the repository.
+    Uncommitted {
+        #[serde(default = "default_true")]
+        include_untracked: bool,
+    },
+}
+
+fn default_true() -> bool {
+    true
+}

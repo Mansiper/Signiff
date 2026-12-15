@@ -1,0 +1,90 @@
+// No console window in release builds on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod tray;
+
+use anyhow::Result;
+use signiff_core::reviews::{self, Review};
+use signiff_core::{db, notify, paths};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+
+/// Set by `signiff-mcp` when it starts the app for a new review.
+const HIDDEN_FLAG: &str = "--hidden";
+
+#[tauri::command]
+fn list_reviews() -> Result<Vec<Review>, String> {
+    let load = || -> Result<Vec<Review>> { reviews::list(&db::open(&paths::data_dir()?)?) };
+    load().map_err(|error| format!("{error:#}"))
+}
+
+fn starts_hidden(args: impl IntoIterator<Item = impl AsRef<str>>) -> bool {
+    args.into_iter().any(|arg| arg.as_ref() == HIDDEN_FLAG)
+}
+
+fn show_main_window(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        // Failing to raise the window is not worth stopping the app.
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn listen_for_reviews(app: AppHandle) -> Result<()> {
+    let server = notify::Server::bind(&paths::data_dir()?)?;
+    std::thread::spawn(move || {
+        server.serve(move |_review_id| {
+            // The UI reloads on focus too, so a lost event is not fatal.
+            let _ = app.emit("reviews-changed", ());
+        });
+    });
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        // Must be the first plugin: a second launch only raises the running app.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !starts_hidden(&args) {
+                show_main_window(app);
+            }
+        }))
+        .invoke_handler(tauri::generate_handler![list_reviews])
+        .setup(|app| {
+            tray::create(app.handle())?;
+            // Without the socket the app still works; new reviews show up on focus.
+            if let Err(error) = listen_for_reviews(app.handle().clone()) {
+                eprintln!("signiff: {error:#}");
+            }
+            if !starts_hidden(std::env::args()) {
+                show_main_window(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing keeps the app in the tray; Quit is in the tray menu.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("cannot start Signiff")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                show_main_window(_app);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_only_with_the_flag() {
+        assert!(starts_hidden(["signiff", "--hidden"]));
+        assert!(!starts_hidden(["signiff"]));
+    }
+}

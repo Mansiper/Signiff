@@ -1,0 +1,17 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "app_name": "Signiff",
+  "inbox": "Reviews",
+  "empty_title": "No reviews yet",
+  "empty_hint": "Finished agent tasks appear here.",
+  "load_failed": "Cannot load reviews:",
+  "unread": "Unread",
+  "agent": "Agent",
+  "source_pr": "PR #{number}",
+  "source_branch": "Branch {branch}",
+  "source_range": "Commits {base}..{head}",
+  "source_worktree": "Worktree",
+  "source_uncommitted": "Uncommitted",
+  "tray_open": "Open Signiff",
+  "tray_quit": "Quit"
+}

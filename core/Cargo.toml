@@ -1,0 +1,23 @@
+[package]
+# Directory is `core`; the package cannot be, it would shadow Rust's built-in `core` crate.
+name = "signiff-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+dirs = "7"
+getrandom = "0.4"
+interprocess = "2.4"
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+[target.'cfg(windows)'.dependencies]
+widestring = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
