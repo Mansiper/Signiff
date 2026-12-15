@@ -5,6 +5,8 @@ import { file, hunk, refactor, review, revision, significant } from "./lib/fixtu
 import { repoName } from "./lib/reviews";
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn(), changed: () => {} }));
+const opener = vi.hoisted(() => ({ openUrl: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => opener);
 vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: (_: string, handler: () => void) => {
@@ -57,6 +59,18 @@ describe("inbox", () => {
     expect(tauri.invoke).toHaveBeenCalledWith("mark_opened", { reviewId: 1 });
   });
 
+  it("moves finished tabs to the archive", async () => {
+    answer({ list_reviews: [review(2, "Done", { state: "merged" }), review(1, "Open")] });
+    render(App);
+    await screen.findByText("Summary of Open");
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Archive (1)" }));
+
+    expect(await screen.findByText("Summary of Done")).toBeTruthy();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+  });
+
   it("renders agent text as text, not HTML", async () => {
     const annotation = significant("<img src=x>");
     answer({
@@ -67,6 +81,20 @@ describe("inbox", () => {
     await screen.findByText("<img src=x>", { selector: "p" });
     expect(screen.getByRole("heading", { name: "<img src=y>" })).toBeTruthy();
     expect(container.querySelector("img:not(.cm-widgetBuffer)")).toBeNull();
+  });
+
+  it("opens web links in the browser, and nothing else", async () => {
+    const link = "https://example.com/issue/42";
+    answer({ list_reviews: [review(2, "Web", { link })] });
+    const web = render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: link }));
+    expect(opener.openUrl).toHaveBeenCalledWith(link);
+    web.unmount();
+
+    answer({ list_reviews: [review(3, "File", { link: "file:///c:/tool.exe" })] });
+    render(App);
+    await screen.findByText("file:///c:/tool.exe");
+    expect(screen.queryByRole("button", { name: /tool/ })).toBeNull();
   });
 
   it("reports a load error", async () => {

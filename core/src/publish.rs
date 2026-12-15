@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use git2::{Oid, Repository};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use schemars::JsonSchema;
@@ -136,6 +136,46 @@ pub fn publish(
     review: &NewReview,
     sensitive_globs: &[String],
 ) -> Result<Published> {
+    save(conn, review, sensitive_globs, false)
+}
+
+/// Adds a revision of the source as it is now, asked for by the user rather than the agent:
+/// annotations and reading order come from the previous revision.
+pub fn reload(conn: &mut Connection, review_id: i64, sensitive_globs: &[String]) -> Result<i64> {
+    let (repo, source, title, summary, link, agent_name) = conn.query_row(
+        "SELECT p.local_path, r.source_json, r.task_title, r.task_summary, r.task_link,
+                r.agent_name
+         FROM reviews r JOIN repos p ON p.id = r.repo_id WHERE r.id = ?1",
+        [review_id],
+        |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, String>(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
+        },
+    )?;
+    let review = NewReview {
+        repo: repo.context("no local clone of this repo is known")?,
+        source: serde_json::from_str(&source)?,
+        title,
+        summary,
+        link,
+        agent_name,
+        ..NewReview::default()
+    };
+    Ok(save(conn, &review, sensitive_globs, true)?.revision)
+}
+
+fn save(
+    conn: &mut Connection,
+    review: &NewReview,
+    sensitive_globs: &[String],
+    keep_order: bool,
+) -> Result<Published> {
     if review.title.trim().is_empty() {
         bail!("`task.title` is required");
     }
@@ -211,7 +251,11 @@ pub fn publish(
         .map(|p| p.matches(&hunks))
         .unwrap_or_default();
     let merged = merge_annotations(review, &hunks, previous.as_ref(), &matches);
-    store(&tx, revision_id, review, &merged)?;
+    let reading_order = match &previous {
+        Some(previous) if keep_order => previous.reading_order(&tx, &matches)?,
+        _ => review.reading_order.clone(),
+    };
+    store(&tx, revision_id, &reading_order, &merged)?;
 
     if let Some(previous) = &previous {
         for (id, old_id) in &matches {
@@ -453,6 +497,24 @@ impl Previous {
         }))
     }
 
+    /// The previous reading order, naming the hunks that continue its hunks.
+    fn reading_order(
+        &self,
+        conn: &Connection,
+        matches: &HashMap<String, String>,
+    ) -> Result<Vec<ReadingStep>> {
+        let mut steps = crate::view::reading_order(conn, self.revision_id)?;
+        for step in &mut steps {
+            step.hunk_ids = step
+                .hunk_ids
+                .iter()
+                .filter_map(|old| matches.iter().find(|(_, o)| *o == old))
+                .map(|(new, _)| new.clone())
+                .collect();
+        }
+        Ok(steps)
+    }
+
     /// Which previous hunk each new hunk continues: the same ID, or else the same text in
     /// the same file (the ID changes whenever anything else in the file does).
     fn matches(&self, hunks: &[(&str, &Hunk)]) -> HashMap<String, String> {
@@ -575,7 +637,12 @@ fn merge_annotations(
     merged
 }
 
-fn store(conn: &Connection, revision_id: i64, review: &NewReview, merged: &Merged) -> Result<()> {
+fn store(
+    conn: &Connection,
+    revision_id: i64,
+    reading_order: &[ReadingStep],
+    merged: &Merged,
+) -> Result<()> {
     let mut group_of = HashMap::new();
     for (index, group) in merged.groups.iter().enumerate() {
         conn.execute(
@@ -593,7 +660,7 @@ fn store(conn: &Connection, revision_id: i64, review: &NewReview, merged: &Merge
             group_of.insert(id.as_str(), group_id);
         }
     }
-    for (index, step) in review.reading_order.iter().enumerate() {
+    for (index, step) in reading_order.iter().enumerate() {
         conn.execute(
             "INSERT INTO groups (revision_id, kind, title, note, order_index, members_json)
              VALUES (?1, 'reading_step', ?2, ?3, ?4, ?5)",

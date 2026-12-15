@@ -43,6 +43,8 @@ fn main() {
                 show_main_window(app);
             }
         }))
+        // The UI may open task links; `capabilities` limits it to web addresses.
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             commands::list_reviews,
             commands::mark_opened,
@@ -50,6 +52,10 @@ fn main() {
             commands::set_viewed,
             commands::new_version,
             commands::get_changes,
+            commands::action_bar,
+            commands::run_action,
+            commands::undo_action,
+            commands::load_revision,
         ])
         .setup(|app| {
             tray::create(app.handle())?;

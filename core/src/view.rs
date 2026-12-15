@@ -98,7 +98,17 @@ pub fn revision(
         })
         .collect();
 
-    let reading_order = conn
+    Ok(Some(RevisionView {
+        number,
+        groups: refactor_groups(conn, revision_id)?,
+        revisions,
+        files,
+        reading_order: reading_order(conn, revision_id)?,
+    }))
+}
+
+pub(crate) fn reading_order(conn: &Connection, revision_id: i64) -> Result<Vec<ReadingStep>> {
+    Ok(conn
         .prepare(
             "SELECT title, note, members_json FROM groups
              WHERE revision_id = ?1 AND kind = 'reading_step' ORDER BY order_index",
@@ -113,15 +123,7 @@ pub fn revision(
                 hunk_ids: strings(&members["hunk_ids"]),
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
-
-    Ok(Some(RevisionView {
-        number,
-        groups: refactor_groups(conn, revision_id)?,
-        revisions,
-        files,
-        reading_order,
-    }))
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 pub(crate) fn refactor_groups(conn: &Connection, revision_id: i64) -> Result<Vec<NewGroup>> {

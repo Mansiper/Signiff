@@ -1,5 +1,6 @@
 //! Shared logic of the Signiff desktop app and `signiff-mcp`.
 
+pub mod actions;
 pub mod db;
 pub mod diff;
 pub mod git;
@@ -8,9 +9,11 @@ pub mod paths;
 pub mod publish;
 pub mod repos;
 pub mod reviews;
+pub mod rewrite;
 pub mod settings;
 pub mod source;
 pub mod view;
+pub mod worktrees;
 
 #[cfg(test)]
 mod testing;

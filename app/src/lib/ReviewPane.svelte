@@ -14,11 +14,15 @@
 <script lang="ts">
   import { m } from "./paraglide/messages.js";
   import { counts, progress, rowOf, rows, sections, treeCompare, type Kind } from "./display";
+  import ActionBar from "./ActionBar.svelte";
   import HunkDiff from "./HunkDiff.svelte";
   import {
     getChanges,
     getRevision,
+    isWebLink,
+    loadRevision,
     newVersion,
+    openLink,
     setViewed,
     type DiffFile,
     type Hunk,
@@ -28,7 +32,7 @@
 
   interface Props {
     review: Review;
-    /** Called when the tab's progress changes. */
+    /** Called when the tab's progress or state changes. */
     onviewed: () => void;
   }
   let { review, onviewed }: Props = $props();
@@ -39,6 +43,7 @@
   let compare = $state<{ from: number; to?: number; files: DiffFile[] }>();
   let moved = $state(false);
   let error = $state("");
+  let linkError = $state("");
   let loaded = $state(false);
   let expanded = $state<Record<string, boolean>>({});
   let split = $state(localStorage.getItem(SPLIT_KEY) === "true");
@@ -109,6 +114,26 @@
     }
   }
 
+  async function loadNewRevision() {
+    try {
+      await loadRevision(review.id);
+      selected = undefined;
+      compare = undefined;
+      moved = false;
+      onviewed();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** An action changed the repository or the review. */
+  function changed() {
+    selected = undefined;
+    compare = undefined;
+    onviewed();
+    checkMoved();
+  }
+
   async function showChanges(from: number, to?: number) {
     try {
       const changed = await getChanges(review.id, from, to);
@@ -127,6 +152,14 @@
     compare = undefined;
     const latest = revision?.revisions.at(-1)?.number;
     selected = number === latest ? undefined : number;
+  }
+
+  async function follow(link: string) {
+    try {
+      await openLink(link);
+    } catch (e) {
+      linkError = String(e);
+    }
   }
 
   async function toggleViewed(hunk: Hunk) {
@@ -232,7 +265,12 @@
     <h1>{review.title}</h1>
     <p class="summary">{review.summary}</p>
     <p class="meta">
-      {#if review.link}<span class="url">{review.link}</span>{/if}
+      {#if review.link && isWebLink(review.link)}
+        <!-- The whole address is the label: the user sees where it goes. -->
+        <button class="url link" onclick={() => follow(review.link!)}>{review.link}</button>
+      {:else if review.link}
+        <span class="url">{review.link}</span>
+      {/if}
       {#if review.agent_name}<span>{review.agent_name}</span>{/if}
       <time>{new Date(review.updated_at * 1000).toLocaleString()}</time>
       {#if revision}
@@ -260,10 +298,14 @@
         <button onclick={() => showChanges(revision!.revisions.at(-1)!.number)}>
           {m.show_changes()}
         </button>
+        <button onclick={loadNewRevision}>{m.load_revision()}</button>
       </p>
     {/if}
     {#if error}
       <p class="error" role="alert">{m.load_failed()} {error}</p>
+    {/if}
+    {#if linkError}
+      <p class="error" role="alert">{m.link_failed()} {linkError}</p>
     {/if}
   </header>
 
@@ -394,6 +436,14 @@
   {:else if loaded && !error}
     <p class="muted notice">{m.no_diff()}</p>
   {/if}
+
+  <ActionBar
+    {review}
+    revision={revision?.number ?? 0}
+    old={!!revision && revision.number !== revision.revisions.at(-1)?.number}
+    onchanged={changed}
+    onload={loadNewRevision}
+  />
 </article>
 
 <style>
@@ -460,8 +510,13 @@
     margin: 4px 0;
   }
 
-  .url {
+  span.url {
     user-select: all;
+  }
+
+  button.url {
+    color: #0969da;
+    text-decoration: underline;
   }
 
   .toolbar {

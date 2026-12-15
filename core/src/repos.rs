@@ -6,6 +6,8 @@ use anyhow::{Context, Result, bail};
 use git2::Repository;
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::rewrite::MergeMethod;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoRef {
     /// Absolute path of a local clone, used as is.
@@ -90,6 +92,26 @@ pub fn find_or_add(conn: &Connection, repo: &RepoRef) -> Result<i64> {
         )?;
     }
     Ok(id)
+}
+
+/// How the user wants branches of this repo merged.
+pub fn merge_method(conn: &Connection, repo_id: i64) -> Result<MergeMethod> {
+    let settings: String = conn.query_row(
+        "SELECT settings_json FROM repos WHERE id = ?1",
+        [repo_id],
+        |row| row.get(0),
+    )?;
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
+    Ok(serde_json::from_value(settings["merge_method"].clone()).unwrap_or_default())
+}
+
+pub fn set_merge_method(conn: &Connection, repo_id: i64, method: MergeMethod) -> Result<()> {
+    conn.execute(
+        "UPDATE repos SET settings_json = json_set(settings_json, '$.merge_method', ?2)
+         WHERE id = ?1",
+        params![repo_id, serde_json::to_value(method)?.as_str()],
+    )?;
+    Ok(())
 }
 
 fn origin_name(path: &Path) -> Option<String> {

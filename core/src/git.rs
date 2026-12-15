@@ -172,7 +172,7 @@ fn merge_base_with(repo: &Repository, head: Oid, base: Option<&str>) -> Result<O
     best.with_context(|| format!("no common history with the default branch {name:?}"))
 }
 
-fn default_branch(repo: &Repository) -> Result<String> {
+pub(crate) fn default_branch(repo: &Repository) -> Result<String> {
     if let Ok(origin) = repo.find_reference("refs/remotes/origin/HEAD")
         && let Ok(Some(target)) = origin.symbolic_target()
         && let Some(name) = target.strip_prefix("refs/remotes/origin/")
