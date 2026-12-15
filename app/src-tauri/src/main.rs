@@ -52,6 +52,10 @@ fn main() {
             commands::set_viewed,
             commands::new_version,
             commands::get_changes,
+            commands::action_bar,
+            commands::run_action,
+            commands::undo_action,
+            commands::load_revision,
         ])
         .setup(|app| {
             tray::create(app.handle())?;

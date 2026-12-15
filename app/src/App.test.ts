@@ -59,6 +59,18 @@ describe("inbox", () => {
     expect(tauri.invoke).toHaveBeenCalledWith("mark_opened", { reviewId: 1 });
   });
 
+  it("moves finished tabs to the archive", async () => {
+    answer({ list_reviews: [review(2, "Done", { state: "merged" }), review(1, "Open")] });
+    render(App);
+    await screen.findByText("Summary of Open");
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Archive (1)" }));
+
+    expect(await screen.findByText("Summary of Done")).toBeTruthy();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+  });
+
   it("renders agent text as text, not HTML", async () => {
     const annotation = significant("<img src=x>");
     answer({

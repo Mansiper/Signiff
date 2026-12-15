@@ -16,13 +16,25 @@
   let error = $state("");
   let loaded = $state(false);
 
+  const finished = (review: Review) =>
+    ["reviewed", "merged", "reverted", "closed"].includes(review.state);
+  /** Showing the finished tabs instead of the inbox. */
+  let archive = $state(false);
+  const archived = $derived(reviews.filter(finished).length);
+  // A tab finished just now stays until the user leaves it, with its undo at hand.
+  const shown = $derived(reviews.filter((r) => r.id === selectedId || finished(r) === archive));
   // The open tab stays open when new reviews arrive above it.
-  const selected = $derived(reviews.find((r) => r.id === selectedId) ?? reviews[0]);
+  const selected = $derived(reviews.find((r) => r.id === selectedId) ?? shown[0]);
+
+  function toggleArchive() {
+    archive = !archive;
+    selectedId = reviews.find((r) => finished(r) === archive)?.id;
+  }
 
   async function refresh() {
     try {
       reviews = await listReviews();
-      selectedId ??= reviews[0]?.id;
+      selectedId ??= reviews.find((r) => finished(r) === archive)?.id;
       error = "";
     } catch (e) {
       error = String(e);
@@ -90,9 +102,15 @@
     <p class="error" role="alert">{m.load_failed()} {error}</p>
   {/if}
 
+  {#if archived || archive}
+    <button class="archive" aria-pressed={archive} onclick={toggleArchive}>
+      {m.archive({ count: archived })}
+    </button>
+  {/if}
+
   {#if selected}
     <div class="tabs" role="tablist" aria-label={m.inbox()}>
-      {#each reviews as review (review.id)}
+      {#each shown as review (review.id)}
         <button
           role="tab"
           aria-selected={review.id === selected.id}
@@ -166,6 +184,14 @@
 
   button[aria-selected="true"] {
     background: #8883;
+  }
+
+  button.archive {
+    flex: none;
+    align-self: flex-end;
+    padding: 2px 10px;
+    border: 0;
+    font-size: 12px;
   }
 
   .repo,

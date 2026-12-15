@@ -4,17 +4,18 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use rusqlite::Connection;
+use signiff_core::actions::{self, Bar, Outcome, Request};
 use signiff_core::diff::FileDiff;
 use signiff_core::reviews::{self, Review};
 use signiff_core::settings::Settings;
 use signiff_core::view::{self, RevisionView};
-use signiff_core::{db, paths};
+use signiff_core::{db, paths, publish};
 
 /// Runs `run` on the database and turns errors into text for the UI.
-fn with_db<T>(run: impl FnOnce(&Connection, PathBuf) -> Result<T>) -> Result<T, String> {
+fn with_db<T>(run: impl FnOnce(&mut Connection, PathBuf) -> Result<T>) -> Result<T, String> {
     let load = || {
         let dir = paths::data_dir()?;
-        run(&db::open(&dir)?, dir)
+        run(&mut db::open(&dir)?, dir)
     };
     load().map_err(|error| format!("{error:#}"))
 }
@@ -59,5 +60,34 @@ pub fn get_changes(review_id: i64, from: i64, to: Option<i64>) -> Result<Vec<Fil
     with_db(|conn, dir| {
         let globs = Settings::load(&dir).indentation_sensitive;
         view::changes(conn, review_id, from, to, &globs)
+    })
+}
+
+#[tauri::command(async)]
+pub fn action_bar(review_id: i64) -> Result<Bar, String> {
+    with_db(|conn, _| actions::bar(conn, review_id))
+}
+
+#[tauri::command(async)]
+pub fn run_action(review_id: i64, request: Request) -> Result<Outcome, String> {
+    with_db(|conn, dir| {
+        let globs = Settings::load(&dir).indentation_sensitive;
+        actions::run(conn, review_id, &request, &globs)
+    })
+}
+
+#[tauri::command(async)]
+pub fn undo_action(review_id: i64, action_id: i64, stash: bool) -> Result<Outcome, String> {
+    with_db(|conn, dir| {
+        let globs = Settings::load(&dir).indentation_sensitive;
+        actions::undo(conn, review_id, action_id, stash, &globs)
+    })
+}
+
+#[tauri::command(async)]
+pub fn load_revision(review_id: i64) -> Result<(), String> {
+    with_db(|conn, dir| {
+        let globs = Settings::load(&dir).indentation_sensitive;
+        publish::reload(conn, review_id, &globs).map(drop)
     })
 }

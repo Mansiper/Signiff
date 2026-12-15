@@ -14,11 +14,13 @@
 <script lang="ts">
   import { m } from "./paraglide/messages.js";
   import { counts, progress, rowOf, rows, sections, treeCompare, type Kind } from "./display";
+  import ActionBar from "./ActionBar.svelte";
   import HunkDiff from "./HunkDiff.svelte";
   import {
     getChanges,
     getRevision,
     isWebLink,
+    loadRevision,
     newVersion,
     openLink,
     setViewed,
@@ -30,7 +32,7 @@
 
   interface Props {
     review: Review;
-    /** Called when the tab's progress changes. */
+    /** Called when the tab's progress or state changes. */
     onviewed: () => void;
   }
   let { review, onviewed }: Props = $props();
@@ -110,6 +112,26 @@
     } catch {
       // The load error, if any, is already shown.
     }
+  }
+
+  async function loadNewRevision() {
+    try {
+      await loadRevision(review.id);
+      selected = undefined;
+      compare = undefined;
+      moved = false;
+      onviewed();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** An action changed the repository or the review. */
+  function changed() {
+    selected = undefined;
+    compare = undefined;
+    onviewed();
+    checkMoved();
   }
 
   async function showChanges(from: number, to?: number) {
@@ -276,6 +298,7 @@
         <button onclick={() => showChanges(revision!.revisions.at(-1)!.number)}>
           {m.show_changes()}
         </button>
+        <button onclick={loadNewRevision}>{m.load_revision()}</button>
       </p>
     {/if}
     {#if error}
@@ -413,6 +436,14 @@
   {:else if loaded && !error}
     <p class="muted notice">{m.no_diff()}</p>
   {/if}
+
+  <ActionBar
+    {review}
+    revision={revision?.number ?? 0}
+    old={!!revision && revision.number !== revision.revisions.at(-1)?.number}
+    onchanged={changed}
+    onload={loadNewRevision}
+  />
 </article>
 
 <style>

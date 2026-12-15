@@ -92,6 +92,85 @@ export const getChanges = (reviewId: number, from: number, to?: number) =>
 /** Calls `refresh` whenever `signiff-mcp` reports a new review. Returns the unsubscribe. */
 export const onReviewsChanged = (refresh: () => void) => listen("reviews-changed", refresh);
 
+export type MergeMethod = "merge" | "squash" | "rebase";
+
+export type ActionKind =
+  | "merge"
+  | "rebase"
+  | "delete_branch"
+  | "revert"
+  | "commit"
+  | "discard"
+  | "mark_reviewed"
+  | "close";
+
+export type Action =
+  | { kind: "merge"; method: MergeMethod; remove_worktree: boolean; remember: boolean }
+  | { kind: Exclude<ActionKind, "merge"> };
+
+export interface ActionRequest {
+  action: Action;
+  /** The revision on screen. */
+  revision: number;
+  /** The branch the confirmation named. */
+  target: string | null;
+  stash: boolean;
+}
+
+export interface ConflictFile {
+  path: string;
+  binary: boolean;
+  blocks: { ours: string | null; theirs: string | null }[];
+}
+
+export interface Conflict {
+  base_sha: string;
+  head_sha: string;
+  ours_label: string;
+  theirs_label: string;
+  files: ConflictFile[];
+}
+
+export interface DirtyTree {
+  path: string;
+  files: { path: string; status: string }[];
+}
+
+export type Outcome =
+  | { outcome: "done"; stashed: boolean }
+  | { outcome: "dirty"; trees: DirtyTree[] }
+  | { outcome: "moved" }
+  | { outcome: "conflict"; conflict: Conflict };
+
+export interface HistoryEntry {
+  id: number;
+  kind: ActionKind;
+  target: string;
+  result: "done" | "undone" | "conflict" | "failed" | "pending";
+  backup_ref: string | null;
+  created_at: number;
+}
+
+export interface ActionBarState {
+  actions: ActionKind[];
+  branch: string | null;
+  target: string | null;
+  range: string | null;
+  merge_method: MergeMethod;
+  removable_worktree: string | null;
+  undo: HistoryEntry | null;
+  history: HistoryEntry[];
+  conflict: Conflict | null;
+}
+
+export const actionBar = (reviewId: number) => invoke<ActionBarState>("action_bar", { reviewId });
+export const runAction = (reviewId: number, request: ActionRequest) =>
+  invoke<Outcome>("run_action", { reviewId, request });
+export const undoAction = (reviewId: number, actionId: number, stash: boolean) =>
+  invoke<Outcome>("undo_action", { reviewId, actionId, stash });
+/** Snapshots the source as it is now as a new revision. */
+export const loadRevision = (reviewId: number) => invoke<void>("load_revision", { reviewId });
+
 /** Agent links are untrusted: only web addresses can be opened. */
 export const isWebLink = (link: string) => /^https?:\/\//i.test(link);
 
