@@ -36,6 +36,8 @@ pub struct ViewHunk {
     pub hunk: Hunk,
     pub annotation: Option<Annotation>,
     pub viewed: bool,
+    /// The user's inline comment, not yet sent back.
+    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,6 +81,12 @@ pub fn revision(
         .prepare("SELECT hunk_id FROM hunk_views WHERE revision_id = ?1 AND viewed_at NOT NULL")?
         .query_map([revision_id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
+    let mut comments: HashMap<String, String> = conn
+        .prepare(
+            "SELECT hunk_id, comment FROM hunk_views WHERE revision_id = ?1 AND comment NOT NULL",
+        )?
+        .query_map([revision_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
     let files = files
         .into_iter()
         .map(|file| ViewFile {
@@ -92,6 +100,7 @@ pub fn revision(
                 .map(|hunk| ViewHunk {
                     annotation: annotations.remove(&hunk.id),
                     viewed: viewed.contains(&hunk.id),
+                    comment: comments.remove(&hunk.id),
                     hunk,
                 })
                 .collect(),
@@ -200,6 +209,24 @@ pub fn set_viewed(
          VALUES (?1, ?2, CASE WHEN ?3 THEN unixepoch() END)
          ON CONFLICT (revision_id, hunk_id) DO UPDATE SET viewed_at = excluded.viewed_at",
         params![revision_id, hunk_id, viewed],
+    )?;
+    Ok(())
+}
+
+/// Sets the inline comment of a hunk; blank text removes it.
+pub fn set_comment(
+    conn: &Connection,
+    review_id: i64,
+    number: i64,
+    hunk_id: &str,
+    text: Option<&str>,
+) -> Result<()> {
+    let revision_id = revision_id(conn, review_id, number)?;
+    let text = text.map(str::trim).filter(|text| !text.is_empty());
+    conn.execute(
+        "INSERT INTO hunk_views (revision_id, hunk_id, comment) VALUES (?1, ?2, ?3)
+         ON CONFLICT (revision_id, hunk_id) DO UPDATE SET comment = excluded.comment",
+        params![revision_id, hunk_id, text],
     )?;
     Ok(())
 }

@@ -17,8 +17,9 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 /** Answers each command from `replies`. */
 function answer(replies: Record<string, unknown>) {
+  const all: Record<string, unknown> = { feedback_history: [], ...replies };
   tauri.invoke.mockImplementation((command: string) =>
-    Promise.resolve(structuredClone(replies[command] ?? null)),
+    Promise.resolve(structuredClone(all[command] ?? null)),
   );
 }
 
@@ -179,6 +180,43 @@ describe("review", () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(tauri.invoke.mock.calls.filter(([c]) => c === "get_revision")).toHaveLength(1);
+  });
+
+  it("saves an inline comment and counts it on the send-back button", async () => {
+    await open(15);
+    expect(screen.getByRole("button", { name: "Send back to agent" })).toBeTruthy();
+
+    await fireEvent.click(screen.getAllByRole("button", { name: "Comment" })[0]);
+    await fireEvent.input(screen.getByRole("textbox", { name: /Your comment on/ }), {
+      target: { value: " Why a retry? " },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save comment" }));
+
+    expect(tauri.invoke).toHaveBeenCalledWith("set_comment", {
+      reviewId: 15,
+      number: 1,
+      hunkId: "s",
+      text: "Why a retry?",
+    });
+    expect(await screen.findByText("Why a retry?")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send back to agent (1)" })).toBeTruthy();
+  });
+
+  it("removes an inline comment", async () => {
+    const commented = [file("src/a.rs", [{ ...hunk("s", significant()), comment: "Check this" }])];
+    answer({ list_reviews: [review(16, "First")], get_revision: revision(commented) });
+    render(App);
+    await screen.findByText("Check this");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Remove comment" }));
+
+    expect(tauri.invoke).toHaveBeenCalledWith("set_comment", {
+      reviewId: 16,
+      number: 1,
+      hunkId: "s",
+      text: null,
+    });
+    expect(screen.queryByText("Check this")).toBeNull();
   });
 
   it("offers the changes of a moved branch", async () => {

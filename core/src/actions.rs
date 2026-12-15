@@ -349,6 +349,30 @@ fn source_actions(conn: &Connection, review: &Review, bar: &mut Bar) -> Result<(
     Ok(())
 }
 
+/// A conflict that stopped an action, with the action, for handing it to the agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    pub action: String,
+    pub target: String,
+    #[serde(flatten)]
+    pub conflict: Conflict,
+}
+
+/// The conflict that stopped the last action, while that is still the last thing done.
+pub fn handoff(conn: &Connection, review_id: i64) -> Result<Option<Handoff>> {
+    let Some(last) = history(conn, review_id)?.into_iter().next() else {
+        return Ok(None);
+    };
+    if last.result != "conflict" {
+        return Ok(None);
+    }
+    Ok(record(conn, last.id)?.conflict.map(|conflict| Handoff {
+        action: last.kind,
+        target: last.target,
+        conflict,
+    }))
+}
+
 pub fn bar(conn: &Connection, review_id: i64) -> Result<Bar> {
     let review = Review::load(conn, review_id)?;
     let mut bar = Bar {

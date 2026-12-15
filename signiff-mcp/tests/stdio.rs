@@ -7,7 +7,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use signiff_core::{db, notify, paths, reviews, settings};
+use signiff_core::{db, feedback, notify, paths, reviews, settings};
 
 struct Client {
     child: Child,
@@ -247,4 +247,103 @@ fn lists_the_valid_ids_for_an_unknown_hunk() {
             .len(),
         1
     );
+}
+
+/// What the app does when the user sends a review back.
+fn send_back(data_dir: &Path, review_id: i64, body: &str) -> i64 {
+    let request = feedback::Request {
+        kind: feedback::Kind::Comments,
+        revision: 1,
+        body: body.into(),
+        comments: Vec::new(),
+        channels: settings::Channels::default(),
+        remember: false,
+    };
+    let mut conn = db::open(data_dir).unwrap();
+    feedback::send(
+        &mut conn,
+        review_id,
+        &request,
+        settings::Channels::default(),
+    )
+    .unwrap()
+    .id
+}
+
+fn feedback_states(data_dir: &Path, review_id: i64) -> Vec<String> {
+    feedback::history(&db::open(data_dir).unwrap(), review_id)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.state)
+        .collect()
+}
+
+#[test]
+fn the_agent_picks_up_what_the_user_sent_back_and_acknowledges_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
+    let mut client = Client::start(dir.path());
+    let published = client.call("publish_review", review_arguments(repo.path()));
+    let review_id = published["structuredContent"]["review_id"]
+        .as_i64()
+        .unwrap();
+    let id = send_back(dir.path(), review_id, "Please add a test");
+
+    let status = client.call("get_review_status", json!({ "review_id": review_id }));
+    let first = client.call("get_feedback", json!({ "repo": repo.path() }));
+    let second = client.call("get_feedback", json!({ "repo": repo.path() }));
+    let delivered = feedback_states(dir.path(), review_id);
+    let ack = client.call(
+        "ack_feedback",
+        json!({ "feedback_ids": [id, 999], "note": "Added a test" }),
+    );
+
+    assert_eq!(status["structuredContent"]["state"], "sent_back");
+    assert_eq!(status["structuredContent"]["open_feedback"], 1);
+    let item = &first["structuredContent"]["feedback"][0];
+    assert_eq!(item["id"], id, "{first}");
+    assert_eq!(item["review_id"], review_id);
+    assert_eq!(item["kind"], "comments");
+    assert_eq!(item["body"], "Please add a test");
+    assert_eq!(item["context"]["head_sha"].as_str().unwrap().len(), 40);
+    assert_eq!(second["structuredContent"]["feedback"], json!([]));
+    assert_eq!(delivered, ["delivered"]);
+    assert_eq!(ack["structuredContent"]["handled"], json!([id]));
+    assert_eq!(ack["structuredContent"]["unknown"], json!([999]));
+    assert_eq!(feedback_states(dir.path(), review_id), ["handled"]);
+}
+
+#[test]
+fn a_new_revision_naming_the_feedback_handles_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
+    let mut client = Client::start(dir.path());
+    let published = client.call("publish_review", review_arguments(repo.path()));
+    let review_id = published["structuredContent"]["review_id"]
+        .as_i64()
+        .unwrap();
+    let id = send_back(dir.path(), review_id, "Please add a test");
+    std::fs::write(repo.path().join("a.txt"), "c\n").unwrap();
+    git(repo.path(), &["commit", "-am", "third"]);
+
+    let mut arguments = review_arguments(repo.path());
+    arguments["feedback_ids"] = json!([id]);
+    let result = client.call("publish_review", arguments);
+    let status = client.call("get_review_status", json!({ "review_id": review_id }));
+
+    assert_eq!(result["structuredContent"]["revision"], 2, "{result}");
+    assert_eq!(feedback_states(dir.path(), review_id), ["handled"]);
+    assert_eq!(status["structuredContent"]["state"], "unread");
+    assert_eq!(status["structuredContent"]["open_feedback"], 0);
+}
+
+#[test]
+fn reports_an_unknown_review() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut client = Client::start(dir.path());
+
+    let result = client.call("get_review_status", json!({ "review_id": 42 }));
+
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(result["structuredContent"]["error"], "unknown_review");
 }

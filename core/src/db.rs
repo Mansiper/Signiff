@@ -12,6 +12,7 @@ pub const FILE_NAME: &str = "signiff.db";
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_revisions.sql"),
+    include_str!("../migrations/0003_feedback.sql"),
 ];
 
 /// Opens the database in `data_dir` and brings its schema up to date.

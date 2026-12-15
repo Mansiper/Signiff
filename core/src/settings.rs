@@ -16,9 +16,41 @@ pub enum WhenAppClosed {
     Wait,
 }
 
+/// The ways feedback can reach the agent. The PR comment channel comes with GitHub support.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Channels {
+    /// The agent pulls it with `get_feedback`.
+    pub queue: bool,
+    /// The user pastes a ready-made prompt.
+    pub copy_prompt: bool,
+}
+
+impl Default for Channels {
+    fn default() -> Self {
+        Self {
+            queue: true,
+            copy_prompt: true,
+        }
+    }
+}
+
+impl Channels {
+    pub fn any(self) -> bool {
+        self.queue || self.copy_prompt
+    }
+
+    /// Whether every channel of `self` is also in `other`.
+    pub fn within(self, other: Self) -> bool {
+        (!self.queue || other.queue) && (!self.copy_prompt || other.copy_prompt)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Enabled for all repos; a repo can override it (`repos.settings_json`).
+    pub feedback_channels: Channels,
     pub when_app_closed: WhenAppClosed,
     /// Extra globs of files whose indentation is never hidden as whitespace.
     pub indentation_sensitive: Vec<String>,
@@ -44,6 +76,15 @@ mod tests {
         assert_eq!(
             Settings::load(dir.path()).when_app_closed,
             WhenAppClosed::Launch
+        );
+    }
+
+    #[test]
+    fn enables_every_channel_by_default() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            Settings::load(dir.path()).feedback_channels,
+            Channels::default()
         );
     }
 

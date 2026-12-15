@@ -34,15 +34,17 @@ function answer(state: ActionBarState, ...outcomes: unknown[]) {
 function show(props: { old?: boolean } = {}) {
   const onchanged = vi.fn();
   const onload = vi.fn();
+  const onhandoff = vi.fn();
   render(ActionBar, {
     review: review(1, "Task"),
     revision: 2,
     old: false,
     onchanged,
     onload,
+    onhandoff,
     ...props,
   });
-  return { onchanged, onload };
+  return { onchanged, onload, onhandoff };
 }
 
 const button = (name: string) => screen.findByRole("button", { name });
@@ -163,6 +165,36 @@ describe("action bar", () => {
 
     expect(screen.getByText("(deleted)")).toBeTruthy();
     expect(screen.getByText("Base 1111111 · head 2222222")).toBeTruthy();
+  });
+
+  it("hands a conflict to the agent", async () => {
+    const conflict: Conflict = {
+      base_sha: "1".repeat(40),
+      head_sha: "2".repeat(40),
+      ours_label: "main",
+      theirs_label: "feature/x",
+      files: [],
+    };
+    answer(bar({ conflict }));
+    const { onhandoff } = show();
+
+    await click("Hand to agent");
+
+    expect(onhandoff).toHaveBeenCalled();
+  });
+
+  it("does not hand a conflict over from an older revision", async () => {
+    const conflict: Conflict = {
+      base_sha: "1".repeat(40),
+      head_sha: "2".repeat(40),
+      ours_label: "main",
+      theirs_label: "feature/x",
+      files: [],
+    };
+    answer(bar({ conflict }));
+    show({ old: true });
+
+    expect((await button("Hand to agent")).hasAttribute("disabled")).toBe(true);
   });
 
   it("does not act on the repository from an older revision", async () => {

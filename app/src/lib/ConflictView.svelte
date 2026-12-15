@@ -2,7 +2,13 @@
   import { m } from "./paraglide/messages.js";
   import type { Conflict } from "./reviews";
 
-  let { conflict }: { conflict: Conflict } = $props();
+  interface Props {
+    conflict: Conflict;
+    /** Opens the send-back dialog for this conflict; without it there is no button. */
+    onhandoff?: () => void;
+    handoffDisabled?: boolean;
+  }
+  let { conflict, onhandoff, handoffDisabled = false }: Props = $props();
   const short = (sha: string) => sha.slice(0, 7);
 </script>
 
@@ -12,6 +18,11 @@
   <p class="muted">
     {m.conflict_shas({ base: short(conflict.base_sha), head: short(conflict.head_sha) })}
   </p>
+  {#if onhandoff}
+    <p>
+      <button disabled={handoffDisabled} onclick={onhandoff}>{m.handoff()}</button>
+    </p>
+  {/if}
   {#each conflict.files as file (file.path)}
     <h3>{file.path}</h3>
     {#if file.binary}
@@ -64,6 +75,20 @@
     overflow: auto;
     background: #8882;
     font: 12px ui-monospace, monospace;
+  }
+
+  button {
+    border: 1px solid #8886;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   .muted {

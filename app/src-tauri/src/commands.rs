@@ -6,6 +6,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 use signiff_core::actions::{self, Bar, Outcome, Request};
 use signiff_core::diff::FileDiff;
+use signiff_core::feedback::{self, Draft, Entry, Kind, Sent};
 use signiff_core::reviews::{self, Review};
 use signiff_core::settings::Settings;
 use signiff_core::view::{self, RevisionView};
@@ -90,4 +91,51 @@ pub fn load_revision(review_id: i64) -> Result<(), String> {
         let globs = Settings::load(&dir).indentation_sensitive;
         publish::reload(conn, review_id, &globs).map(drop)
     })
+}
+
+#[tauri::command(async)]
+pub fn set_comment(
+    review_id: i64,
+    number: i64,
+    hunk_id: String,
+    text: Option<String>,
+) -> Result<(), String> {
+    with_db(|conn, _| view::set_comment(conn, review_id, number, &hunk_id, text.as_deref()))
+}
+
+#[tauri::command(async)]
+pub fn feedback_draft(review_id: i64, number: i64, kind: Kind) -> Result<Draft, String> {
+    with_db(|conn, dir| {
+        let settings = Settings::load(&dir);
+        feedback::draft(
+            conn,
+            review_id,
+            kind,
+            number,
+            &settings.indentation_sensitive,
+            settings.feedback_channels,
+        )
+    })
+}
+
+#[tauri::command(async)]
+pub fn feedback_preview(review_id: i64, request: feedback::Request) -> Result<String, String> {
+    with_db(|conn, _| feedback::preview(conn, review_id, &request))
+}
+
+#[tauri::command(async)]
+pub fn send_feedback(review_id: i64, request: feedback::Request) -> Result<Sent, String> {
+    with_db(|conn, dir| {
+        feedback::send(
+            conn,
+            review_id,
+            &request,
+            Settings::load(&dir).feedback_channels,
+        )
+    })
+}
+
+#[tauri::command(async)]
+pub fn feedback_history(review_id: i64) -> Result<Vec<Entry>, String> {
+    with_db(|conn, _| feedback::history(conn, review_id))
 }
