@@ -111,7 +111,6 @@
   "channels_remember": "Use these channels for this repo from now on",
   "send_back_preview": "Preview",
   "send_back_send": "Send",
-  "send_back_copied": "Sent. The prompt is on your clipboard.",
   "send_back_copy_failed": "Sent, but the prompt could not be copied: {error} Copy it from the preview.",
   "send_back_failed": "Cannot send:",
   "send_back_close": "Close",
