@@ -1,0 +1,10 @@
+{
+  "$schema": "https://inlang.com/schema/inlang-message-format",
+  "app_name": "Signiff",
+  "inbox": "Reviews",
+  "empty_title": "No reviews yet",
+  "empty_hint": "Finished agent tasks appear here.",
+  "load_failed": "Cannot load reviews:",
+  "tray_open": "Open Signiff",
+  "tray_quit": "Quit"
+}
