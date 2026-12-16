@@ -15,6 +15,7 @@ pub mod reviews;
 pub mod rewrite;
 pub mod settings;
 pub mod source;
+pub mod verify;
 pub mod view;
 pub mod worktrees;
 

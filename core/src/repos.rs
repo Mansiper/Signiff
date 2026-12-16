@@ -139,6 +139,26 @@ pub fn set_feedback_channels(conn: &Connection, repo_id: i64, channels: Channels
     Ok(())
 }
 
+/// Extra globs of files this repo wants collapsed like lock files.
+pub fn noise_globs(conn: &Connection, repo_id: i64) -> Result<Vec<String>> {
+    let settings: String = conn.query_row(
+        "SELECT settings_json FROM repos WHERE id = ?1",
+        [repo_id],
+        |row| row.get(0),
+    )?;
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
+    Ok(serde_json::from_value(settings["noise_globs"].clone()).unwrap_or_default())
+}
+
+pub fn set_noise_globs(conn: &Connection, repo_id: i64, globs: &[String]) -> Result<()> {
+    conn.execute(
+        "UPDATE repos SET settings_json = json_set(settings_json, '$.noise_globs', json(?2))
+         WHERE id = ?1",
+        params![repo_id, serde_json::to_string(globs)?],
+    )?;
+    Ok(())
+}
+
 pub fn set_merge_method(conn: &Connection, repo_id: i64, method: MergeMethod) -> Result<()> {
     conn.execute(
         "UPDATE repos SET settings_json = json_set(settings_json, '$.merge_method', ?2)

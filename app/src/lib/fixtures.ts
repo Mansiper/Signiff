@@ -8,11 +8,15 @@ export const significant = (what = "Retries delivery"): Annotation => ({
   from_previous: false,
 });
 
-export const refactor = (what = "Renamed"): Annotation => ({
+export const refactor = (
+  what = "Renamed",
+  verification: Annotation["verification"] = null,
+): Annotation => ({
   kind: "refactor",
   what,
   why: null,
   from_previous: false,
+  verification,
 });
 
 export const hunk = (id: string, annotation: Annotation | null = null): Hunk => ({

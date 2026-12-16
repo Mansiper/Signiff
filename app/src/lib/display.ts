@@ -9,6 +9,10 @@ export const allKinds: Filters = { significant: true, refactor: true, unexplaine
 
 export const kindOf = (hunk: Hunk): Kind => hunk.annotation?.kind ?? "unexplained";
 
+/** A refactor claim that could not be confirmed: its code is shown, with a warning. */
+export const isUnverified = (hunk: Hunk) =>
+  kindOf(hunk) === "refactor" && hunk.annotation?.verification?.status === "unverified";
+
 export const isShown = (hunk: Hunk, showWhitespace: boolean) =>
   showWhitespace || !hunk.whitespace_only;
 
@@ -120,7 +124,15 @@ export type Row =
   | { type: "step"; key: string; title: string | null; note: string | null; number?: number }
   | { type: "file"; key: string; file: DiffFile }
   | { type: "noise"; key: string; file: DiffFile; hunks: Hunk[] }
-  | { type: "refactor"; key: string; title: string; places: number; members: Member[] }
+  | {
+      type: "refactor";
+      key: string;
+      title: string;
+      places: number;
+      members: Member[];
+      /** Some member is unverified: expanded, with a warning. */
+      warning: boolean;
+    }
   | { type: "hunk"; key: string; file: DiffFile; hunk: Hunk };
 
 /** The diff pane, top to bottom. A refactor group is one row where its first hunk is. */
@@ -174,6 +186,7 @@ export function rows(list: Section[], groups: Group[]): Row[] {
             title: groups[group].title,
             places: grouped.length,
             members: grouped,
+            warning: grouped.some((member) => isUnverified(member.hunk)),
           });
           continue;
         }
@@ -185,6 +198,7 @@ export function rows(list: Section[], groups: Group[]): Row[] {
             title: hunk.annotation!.what,
             places: 1,
             members: [{ file, hunk }],
+            warning: isUnverified(hunk),
           });
         } else {
           result.push({ type: "hunk", key: hunk.id, file, hunk });

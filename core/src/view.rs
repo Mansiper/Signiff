@@ -12,7 +12,9 @@ use serde_json::Value;
 use crate::diff::{self, FileDiff, FileStatus, Hunk, Noise};
 use crate::git::{self, Snapshot};
 use crate::publish::{Kind, NewGroup, ReadingStep};
+use crate::repos;
 use crate::source::SourceSpec;
+use crate::verify::Verification;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RevisionInfo {
@@ -28,6 +30,8 @@ pub struct Annotation {
     pub what: String,
     pub why: Option<String>,
     pub from_previous: bool,
+    /// What the check of a `refactor` claim found.
+    pub verification: Option<Verification>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -75,7 +79,13 @@ pub fn revision(
     let revision_id = revision_id(conn, review_id, number)?;
 
     let git = git::open(&repo_path(conn, review_id)?)?;
-    let files = diff::compute(&git, info.snapshot()?, sensitive_globs)?;
+    let mut files = diff::compute(&git, info.snapshot()?, sensitive_globs)?;
+    let repo_id: i64 = conn.query_row(
+        "SELECT repo_id FROM reviews WHERE id = ?1",
+        [review_id],
+        |row| row.get(0),
+    )?;
+    diff::mark_ignored(&mut files, &repos::noise_globs(conn, repo_id)?);
     let mut annotations = annotations(conn, revision_id)?;
     let viewed: HashSet<String> = conn
         .prepare("SELECT hunk_id FROM hunk_views WHERE revision_id = ?1 AND viewed_at NOT NULL")?
@@ -296,7 +306,8 @@ fn source(conn: &Connection, review_id: i64) -> Result<SourceSpec> {
 fn annotations(conn: &Connection, revision_id: i64) -> Result<HashMap<String, Annotation>> {
     Ok(conn
         .prepare(
-            "SELECT hunk_id, kind, what, why, from_previous FROM annotations
+            "SELECT hunk_id, kind, what, why, from_previous, verification, verification_detail
+             FROM annotations
              WHERE revision_id = ?1",
         )?
         .query_map([revision_id], |row| {
@@ -307,6 +318,10 @@ fn annotations(conn: &Connection, revision_id: i64) -> Result<HashMap<String, An
                     what: row.get(2)?,
                     why: row.get(3)?,
                     from_previous: row.get(4)?,
+                    verification: Verification::from_db(
+                        row.get::<_, Option<String>>(5)?.as_deref(),
+                        row.get::<_, Option<String>>(6)?.as_deref(),
+                    ),
                 },
             ))
         })?
@@ -430,5 +445,23 @@ mod tests {
         assert!(viewed);
         assert!(!cleared);
         assert_eq!(reviews::list(&conn).unwrap()[0].viewed, 0);
+    }
+
+    #[test]
+    fn the_repos_own_noise_globs_collapse_files() {
+        let data = tempfile::tempdir().unwrap();
+        let mut conn = db::open(data.path()).unwrap();
+        let repo = feature();
+        let id = published(branch(), &repo, &mut conn);
+        let noise =
+            |conn: &Connection| revision(conn, id, None, &[]).unwrap().unwrap().files[0].noise;
+        assert_eq!(noise(&conn), None);
+
+        let repo_id: i64 = conn
+            .query_row("SELECT repo_id FROM reviews", [], |row| row.get(0))
+            .unwrap();
+        repos::set_noise_globs(&conn, repo_id, &["*.txt".to_owned()]).unwrap();
+
+        assert_eq!(noise(&conn), Some(Noise::Ignored));
     }
 }

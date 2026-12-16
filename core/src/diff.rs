@@ -79,6 +79,8 @@ pub enum Noise {
     Lock,
     Generated,
     Binary,
+    /// Matches a glob of the repo's `noise_globs` setting.
+    Ignored,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -189,6 +191,21 @@ pub fn compute(
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
+}
+
+/// Collapses the files that match the repo's own list of noisy files.
+pub fn mark_ignored(files: &mut [FileDiff], globs: &[String]) {
+    let Ok(spec) = Pathspec::new(globs) else {
+        return;
+    };
+    if globs.is_empty() {
+        return;
+    }
+    for file in files.iter_mut().filter(|f| f.noise.is_none()) {
+        if spec.matches_path(Path::new(&file.path), PathspecFlags::DEFAULT) {
+            file.noise = Some(Noise::Ignored);
+        }
+    }
 }
 
 fn content(repo: &Repository, file: &DiffFile) -> Result<Vec<u8>> {

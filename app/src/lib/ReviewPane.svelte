@@ -93,6 +93,7 @@
     lock: m.noise_lock,
     generated: m.noise_generated,
     binary: m.noise_binary,
+    ignored: m.noise_ignored,
   };
 
   // Reload for a new revision or another choice in the selector, not for every refresh of
@@ -213,6 +214,12 @@
     changed();
   }
 
+  /** An unverified refactor is open until the user closes it. */
+  const isOpen = (key: string, warning = false) => expanded[key] ?? warning;
+
+  const mappingText = (mapping: [string, string][]) =>
+    mapping.map(([from, to]) => `${from} → ${to}`).join(", ");
+
   function jump(hunkId: string | undefined, path: string) {
     const key = hunkId
       ? rowOf(diffRows, hunkId)
@@ -254,6 +261,25 @@
           {#if hunk.annotation.from_previous}
             <p class="muted">{m.from_previous()}</p>
           {/if}
+          {@const check = hunk.annotation.verification}
+          {#if check?.status === "format"}
+            <p class="verified">{m.verified_format()}</p>
+          {:else if check?.status === "moved"}
+            <p class="verified">
+              {(check.direction === "to" ? m.verified_moved_to : m.verified_moved_from)({
+                path: check.path,
+              })}
+              <button class="link" onclick={() => jump(check.hunk_id, check.path)}>
+                {m.go_to_hunk()}
+              </button>
+            </p>
+          {:else if check?.status === "rename"}
+            <p class="verified">{m.verified_rename({ mapping: mappingText(check.mapping) })}</p>
+          {:else if check?.status === "unverified"}
+            <p class="label warning-text">{m.unverified()}</p>
+          {:else if check?.status === "unsupported"}
+            <p class="muted">{m.unsupported()}</p>
+          {/if}
         {:else}
           <p class="label">{m.no_explanation()}</p>
         {/if}
@@ -281,13 +307,15 @@
   </div>
 {/snippet}
 
-{#snippet collapsed(key: string, label: string, note: string)}
+{#snippet collapsed(key: string, label: string, note: string, warning = false)}
+  {@const open = isOpen(key, warning)}
   <button
     class="collapsed"
-    aria-expanded={!!expanded[key]}
-    onclick={() => (expanded[key] = !expanded[key])}
+    class:warning
+    aria-expanded={open}
+    onclick={() => (expanded[key] = !open)}
   >
-    <span aria-hidden="true">{expanded[key] ? "▾" : "▸"}</span>
+    <span aria-hidden="true">{open ? "▾" : "▸"}</span>
     <span>{label}</span>
     <span class="muted">{note}</span>
   </button>
@@ -468,8 +496,9 @@
                   row.key,
                   row.title,
                   row.places > 1 ? m.places({ count: row.places }) : "",
+                  row.warning,
                 )}
-                {#if expanded[row.key]}
+                {#if isOpen(row.key, row.warning)}
                   {#each row.members as { file, hunk } (hunk.id)}
                     <p class="muted path">{file.path}</p>
                     {@render hunkView(hunk, true)}
@@ -758,6 +787,19 @@
   .label {
     color: #bf8700;
     font-weight: 600;
+  }
+
+  .warning-text {
+    color: #cf222e;
+  }
+
+  .verified {
+    color: #1a7f37;
+  }
+
+  .collapsed.warning {
+    border-color: #cf222e;
+    color: #cf222e;
   }
 
   .collapsed {

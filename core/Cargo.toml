@@ -21,6 +21,13 @@ sha2 = "0.11.3"
 # No GitHub App (JWT) support: its `aws-lc` crypto needs NASM to build on Windows.
 octocrab = { version = "0.55.5", default-features = false, features = ["default-client", "follow-redirect", "retry", "rustls", "rustls-ring", "timeout"] }
 keyring = "4.2"
+tree-sitter = "0.27"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+tree-sitter-javascript = "0.25"
+tree-sitter-python = "0.25"
+tree-sitter-go = "0.25"
+tree-sitter-java = "0.23"
 tokio = { version = "1", features = ["rt", "net", "time"] }
 
 [target.'cfg(windows)'.dependencies]
