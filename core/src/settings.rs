@@ -55,7 +55,7 @@ impl Channels {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Enabled for all repos; a repo can override it (`repos.settings_json`).
@@ -63,6 +63,30 @@ pub struct Settings {
     pub when_app_closed: WhenAppClosed,
     /// Extra globs of files whose indentation is never hidden as whitespace.
     pub indentation_sensitive: Vec<String>,
+    /// Split instead of unified diff view.
+    pub split_view: bool,
+    /// Archived reviews and backup refs older than this many days are pruned at startup.
+    pub retention_days: u32,
+    /// An OS notification for every new review.
+    pub notifications: bool,
+    /// Whether the first-run wizard has been completed (or skipped).
+    pub onboarded: bool,
+}
+
+pub const DEFAULT_RETENTION_DAYS: u32 = 90;
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            feedback_channels: Channels::default(),
+            when_app_closed: WhenAppClosed::default(),
+            indentation_sensitive: Vec::new(),
+            split_view: false,
+            retention_days: DEFAULT_RETENTION_DAYS,
+            notifications: true,
+            onboarded: false,
+        }
+    }
 }
 
 impl Settings {
@@ -72,6 +96,14 @@ impl Settings {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default()
+    }
+
+    /// Writes the file whole (to a temporary file first, so a crash never leaves half of it).
+    pub fn save(&self, data_dir: &Path) -> anyhow::Result<()> {
+        let temp = data_dir.join(format!("{FILE_NAME}.tmp"));
+        std::fs::write(&temp, serde_json::to_string_pretty(self)?)?;
+        std::fs::rename(&temp, data_dir.join(FILE_NAME))?;
+        Ok(())
     }
 }
 
@@ -95,6 +127,23 @@ mod tests {
             Settings::load(dir.path()).feedback_channels,
             Channels::default()
         );
+    }
+
+    #[test]
+    fn saved_settings_load_back_and_missing_fields_keep_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = Settings {
+            split_view: true,
+            retention_days: 7,
+            ..Settings::default()
+        };
+        settings.save(dir.path()).unwrap();
+        assert_eq!(Settings::load(dir.path()), settings);
+
+        std::fs::write(dir.path().join(FILE_NAME), "{}").unwrap();
+        let loaded = Settings::load(dir.path());
+        assert_eq!(loaded.retention_days, DEFAULT_RETENTION_DAYS);
+        assert!(loaded.notifications && !loaded.onboarded);
     }
 
     #[test]

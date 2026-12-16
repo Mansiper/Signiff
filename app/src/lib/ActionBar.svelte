@@ -431,6 +431,7 @@
     {/if}
     {#each bar.actions.filter((kind) => !(isPr && (kind === "revert" || kind === "close"))) as kind (kind)}
       <button
+        data-action={kind}
         disabled={busy || (old && !stateOnly.includes(kind))}
         title={old && !stateOnly.includes(kind) ? m.latest_revision_only() : undefined}
         onclick={() => choose(kind)}

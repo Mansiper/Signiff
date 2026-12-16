@@ -7,8 +7,10 @@ use rusqlite::Connection;
 use signiff_core::actions::{self, Bar, Outcome, Request};
 use signiff_core::diff::FileDiff;
 use signiff_core::feedback::{self, Draft, Entry, Kind, Sent};
-use signiff_core::github::{GitHub, Status};
+use signiff_core::github::{self, GitHub, Status};
+use signiff_core::onboarding::{self, Agent, McpSetup, Plan, Target};
 use signiff_core::pr::{self, PrOutcome, PrRequest};
+use signiff_core::repos;
 use signiff_core::reviews::{self, Review};
 use signiff_core::settings::Settings;
 use signiff_core::view::{self, RevisionView};
@@ -163,4 +165,96 @@ pub fn send_feedback(review_id: i64, request: feedback::Request) -> Result<Sent,
 #[tauri::command(async)]
 pub fn feedback_history(review_id: i64) -> Result<Vec<Entry>, String> {
     with_db(|conn, _| feedback::history(conn, review_id))
+}
+
+// Settings and the first-run wizard.
+
+#[tauri::command(async)]
+pub fn get_settings() -> Result<Settings, String> {
+    with_db(|_, dir| Ok(Settings::load(&dir)))
+}
+
+#[tauri::command(async)]
+pub fn save_settings(settings: Settings) -> Result<(), String> {
+    with_db(|_, dir| settings.save(&dir))
+}
+
+#[derive(serde::Serialize)]
+pub struct AgentInfo {
+    agent: Agent,
+    mcp: McpSetup,
+    /// The global instruction file, if the agent has one.
+    global_file: Option<PathBuf>,
+}
+
+#[derive(serde::Serialize)]
+pub struct Onboarding {
+    agents: Vec<AgentInfo>,
+    snippet: String,
+    github: bool,
+}
+
+#[tauri::command(async)]
+pub fn onboarding() -> Result<Onboarding, String> {
+    with_db(|_, _| {
+        let binary = onboarding::mcp_binary()?;
+        let home = dirs_home()?;
+        Ok(Onboarding {
+            agents: onboarding::AGENTS
+                .into_iter()
+                .map(|agent| AgentInfo {
+                    agent,
+                    mcp: agent.mcp_setup(&binary),
+                    global_file: onboarding::instruction_path(agent, &Target::Global, &home).ok(),
+                })
+                .collect(),
+            snippet: onboarding::default_snippet(),
+            github: github::token().is_ok(),
+        })
+    })
+}
+
+fn dirs_home() -> Result<PathBuf> {
+    std::env::home_dir().ok_or_else(|| anyhow::anyhow!("no home directory"))
+}
+
+/// The file diff of writing (or, without `snippet`, removing) the block. Writes nothing.
+#[tauri::command(async)]
+pub fn plan_snippet(agent: Agent, target: Target, snippet: Option<String>) -> Result<Plan, String> {
+    with_db(|_, _| {
+        let path = onboarding::instruction_path(agent, &target, &dirs_home()?)?;
+        onboarding::plan(agent, &path, snippet.as_deref())
+    })
+}
+
+/// Writes a plan the user has confirmed.
+#[tauri::command(async)]
+pub fn apply_snippet(path: PathBuf, before: String, after: String) -> Result<(), String> {
+    with_db(|_, _| onboarding::apply(&path, &before, &after))
+}
+
+/// A clock for `mcp_seen`: "Test connection" asks whether `signiff-mcp` started since then.
+#[tauri::command(async)]
+pub fn mcp_clock() -> Result<u64, String> {
+    with_db(|_, _| onboarding::clock())
+}
+
+#[tauri::command(async)]
+pub fn mcp_seen(since: u64) -> Result<bool, String> {
+    with_db(|_, dir| Ok(onboarding::mcp_seen_since(&dir, since)))
+}
+
+#[tauri::command(async)]
+pub fn store_github_token(token: String) -> Result<(), String> {
+    with_db(|_, _| github::store_token(&token))
+}
+
+#[tauri::command(async)]
+pub fn register_clone(name: String, path: String) -> Result<(), String> {
+    with_db(|conn, _| repos::register_clone(conn, &name, std::path::Path::new(&path)))
+}
+
+#[tauri::command(async)]
+pub fn search_reviews(query: String) -> Result<Vec<i64>, String> {
+    with_db(|conn, _| reviews::search(conn, &query))
 }

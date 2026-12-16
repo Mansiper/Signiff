@@ -108,6 +108,16 @@ pub fn set_clone(conn: &Connection, name: &str, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// `set_clone` for the wizard: `name` must be `owner/name` and `path` a git repository.
+pub fn register_clone(conn: &Connection, name: &str, path: &Path) -> Result<()> {
+    let RepoRef::Remote(name) = RepoRef::parse(name)? else {
+        bail!("{name:?} is not `owner/name`");
+    };
+    Repository::open(path)
+        .with_context(|| format!("{} is not a git repository", path.display()))?;
+    set_clone(conn, &name, path)
+}
+
 /// How the user wants branches of this repo merged.
 pub fn merge_method(conn: &Connection, repo_id: i64) -> Result<MergeMethod> {
     let settings: String = conn.query_row(
@@ -193,6 +203,25 @@ mod tests {
     use super::*;
     use crate::db;
     use crate::testing::TestRepo;
+
+    #[test]
+    fn registers_only_real_clones_of_named_repos() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = db::open(dir.path()).unwrap();
+        let repo = TestRepo::new();
+
+        assert!(register_clone(&conn, "owner/name", dir.path()).is_err());
+        assert!(register_clone(&conn, "not a name", repo.path()).is_err());
+        // A repo named by an agent before there was a clone gets one.
+        find_or_add(&conn, &RepoRef::Remote("owner/name".into())).unwrap();
+        register_clone(&conn, "owner/name", repo.path()).unwrap();
+
+        let found = local_path(&conn, &RepoRef::Remote("owner/name".into())).unwrap();
+        assert_eq!(
+            found,
+            PathBuf::from(normalize_path(&repo.path().to_string_lossy()))
+        );
+    }
 
     #[test]
     fn reads_owner_and_name_from_remote_urls() {

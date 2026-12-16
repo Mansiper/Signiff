@@ -122,6 +122,17 @@ fn review_arguments(repo: &Path) -> Value {
 }
 
 #[test]
+fn a_started_server_is_what_test_connection_waits_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let since = signiff_core::onboarding::clock().unwrap();
+    assert!(!signiff_core::onboarding::mcp_seen_since(dir.path(), since));
+
+    let _client = Client::start(dir.path());
+
+    assert!(signiff_core::onboarding::mcp_seen_since(dir.path(), since));
+}
+
+#[test]
 fn lists_the_five_tools() {
     let dir = tempfile::tempdir().unwrap();
     let mut client = Client::start(dir.path());

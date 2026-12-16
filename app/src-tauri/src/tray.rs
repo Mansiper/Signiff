@@ -9,7 +9,7 @@ use crate::show_main_window;
 
 const MESSAGES: &str = include_str!("../../messages/en.json");
 
-fn message(key: &str) -> Result<String> {
+pub fn message(key: &str) -> Result<String> {
     let messages: serde_json::Value = serde_json::from_str(MESSAGES)?;
     let text = messages[key].as_str();
     Ok(text
@@ -17,12 +17,30 @@ fn message(key: &str) -> Result<String> {
         .to_owned())
 }
 
+const ID: &str = "main";
+
+/// The tray shows how many reviews are unread: in the tooltip everywhere, and next to the icon
+/// where the OS has room for text (macOS).
+pub fn set_unread(app: &AppHandle, unread: usize) {
+    let Some(tray) = app.tray_by_id(ID) else {
+        return;
+    };
+    let name = message("app_name").unwrap_or_default();
+    let tooltip = match unread {
+        0 => name,
+        n => format!("{name} ({n})"),
+    };
+    // A failing tray must not break the app.
+    let _ = tray.set_tooltip(Some(tooltip));
+    let _ = tray.set_title((unread > 0).then(|| unread.to_string()));
+}
+
 pub fn create(app: &AppHandle) -> Result<()> {
     let open = MenuItem::with_id(app, "open", message("tray_open")?, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", message("tray_quit")?, true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quit])?;
 
-    TrayIconBuilder::new()
+    TrayIconBuilder::with_id(ID)
         .icon(app.default_window_icon().context("no app icon")?.clone())
         .tooltip(message("app_name")?)
         .menu(&menu)
@@ -52,7 +70,7 @@ mod tests {
 
     #[test]
     fn tray_labels_are_in_the_catalog() {
-        for key in ["app_name", "tray_open", "tray_quit"] {
+        for key in ["app_name", "tray_open", "tray_quit", "notification_title"] {
             assert!(!message(key).unwrap().is_empty());
         }
     }

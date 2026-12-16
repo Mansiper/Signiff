@@ -240,3 +240,42 @@ export function sides(text: string) {
   }
   return { before, after, changes };
 }
+
+export type SortKey = "time" | "repo" | "state";
+
+/** The inbox list, ordered by time (newest first), repository (A–Z) or state (A–Z); ties newest first. */
+export function sortReviews<T extends { id: number; repo: string; state: string; updated_at: number }>(
+  reviews: T[],
+  key: SortKey,
+): T[] {
+  const newest = (a: T, b: T) => b.updated_at - a.updated_at || b.id - a.id;
+  const by = {
+    time: () => 0,
+    repo: (a: T, b: T) => a.repo.localeCompare(b.repo),
+    state: (a: T, b: T) => a.state.localeCompare(b.state),
+  }[key];
+  return [...reviews].sort((a, b) => by(a, b) || newest(a, b));
+}
+
+/**
+ * The next (1) or previous (-1) row after `current` that `wanted` accepts.
+ * Without a current row, the first (or last) such row.
+ */
+export function neighbour(
+  all: Row[],
+  wanted: (row: Row) => boolean,
+  current: string | undefined,
+  direction: 1 | -1,
+): Row | undefined {
+  const at = all.findIndex((row) => row.key === current);
+  const candidates = all.map((row, index) => ({ row, index })).filter(({ row }) => wanted(row));
+  const found =
+    direction === 1
+      ? candidates.find(({ index }) => index > at)
+      : candidates.filter(({ index }) => at === -1 || index < at).at(-1);
+  return found?.row;
+}
+
+export const isSignificantRow = (row: Row) =>
+  row.type === "hunk" && row.hunk.annotation?.kind === "significant";
+export const isStepRow = (row: Row) => row.type === "step";
