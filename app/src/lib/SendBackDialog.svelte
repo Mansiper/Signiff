@@ -23,7 +23,12 @@
   let { review, revision, kind, onsent, onclose }: Props = $props();
 
   let enabled = $state<Channels>();
-  let chosen = $state<Channels>({ queue: false, copy_prompt: false });
+  let chosen = $state<Channels>({
+    queue: false,
+    copy_prompt: false,
+    pr_comment: false,
+    request_changes: false,
+  });
   let body = $state("");
   let comments = $state<FeedbackComment[]>([]);
   let remember = $state(false);
@@ -41,7 +46,10 @@
     channels: { ...chosen },
     remember,
   });
-  const ready = $derived(!!enabled && (chosen.queue || chosen.copy_prompt));
+  const isPr = $derived(review.source.kind === "pr");
+  const ready = $derived(
+    !!enabled && (chosen.queue || chosen.copy_prompt || (isPr && chosen.pr_comment)),
+  );
 
   $effect(() => {
     const id = review.id;
@@ -127,7 +135,7 @@
   {#if enabled}
     <fieldset>
       <legend>{m.send_back_channels()}</legend>
-      {#if !enabled.queue && !enabled.copy_prompt}
+      {#if !enabled.queue && !enabled.copy_prompt && !isPr}
         <p class="muted">{m.channels_none()}</p>
       {/if}
       {#if enabled.queue}
@@ -138,6 +146,18 @@
           <input type="checkbox" bind:checked={chosen.copy_prompt} />
           {m.channel_copy()}
         </label>
+      {/if}
+      {#if isPr}
+        <label>
+          <input type="checkbox" bind:checked={chosen.pr_comment} />
+          {m.channel_pr_comment()}
+        </label>
+        {#if chosen.pr_comment}
+          <label class="nested">
+            <input type="checkbox" bind:checked={chosen.request_changes} />
+            {m.channel_request_changes()}
+          </label>
+        {/if}
       {/if}
       <label>
         <input type="checkbox" bind:checked={remember} />
@@ -166,6 +186,10 @@
 </section>
 
 <style>
+  .nested {
+    margin-left: 20px;
+  }
+
   .dialog {
     max-height: 50vh;
     overflow: auto;

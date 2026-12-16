@@ -23,7 +23,7 @@ pub trait DiffSource {
 impl SourceSpec {
     pub fn diff_source(&self) -> Result<Box<dyn DiffSource + '_>> {
         Ok(match self {
-            Self::Pr { .. } => bail!("GitHub pull requests are not supported yet"),
+            Self::Pr { number } => Box::new(crate::pr::PrSource { number: *number }),
             Self::Branch { branch, base } => Box::new(Branch {
                 branch,
                 base: base.as_deref(),

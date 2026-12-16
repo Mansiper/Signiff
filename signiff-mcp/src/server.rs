@@ -14,6 +14,7 @@ use signiff_core::db;
 use signiff_core::diff::{self, FileDiff};
 use signiff_core::feedback::{self, Handled, Item};
 use signiff_core::notify::{self, Delivery};
+use signiff_core::pr;
 use signiff_core::publish::{
     self, NewAnnotation, NewGroup, NewReview, Published, ReadingStep, UnknownHunks,
 };
@@ -237,6 +238,7 @@ struct DiffPage<'a> {
 
 fn get_diff(data_dir: &Path, input: &params::GetDiff) -> anyhow::Result<Value> {
     let conn = db::open(data_dir)?;
+    pr::prepare_github(&conn, data_dir, &input.repo, &input.source)?;
     let globs = Settings::load(data_dir).indentation_sensitive;
     let (snapshot, files) = publish::current_diff(&conn, &input.repo, &input.source, &globs)?;
     let head_sha = snapshot.head.to_string();
@@ -262,6 +264,7 @@ fn get_diff(data_dir: &Path, input: &params::GetDiff) -> anyhow::Result<Value> {
 
 fn save(data_dir: &Path, review: &NewReview) -> anyhow::Result<Published> {
     let mut conn = db::open(data_dir)?;
+    pr::prepare_github(&conn, data_dir, &review.repo, &review.source)?;
     publish::publish(
         &mut conn,
         review,

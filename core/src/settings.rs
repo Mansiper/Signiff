@@ -16,7 +16,7 @@ pub enum WhenAppClosed {
     Wait,
 }
 
-/// The ways feedback can reach the agent. The PR comment channel comes with GitHub support.
+/// The ways feedback can reach the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Channels {
@@ -24,6 +24,10 @@ pub struct Channels {
     pub queue: bool,
     /// The user pastes a ready-made prompt.
     pub copy_prompt: bool,
+    /// A comment on the pull request (GitHub sources only).
+    pub pr_comment: bool,
+    /// With the comment, a review that asks for changes.
+    pub request_changes: bool,
 }
 
 impl Default for Channels {
@@ -31,18 +35,23 @@ impl Default for Channels {
         Self {
             queue: true,
             copy_prompt: true,
+            pr_comment: false,
+            request_changes: false,
         }
     }
 }
 
 impl Channels {
     pub fn any(self) -> bool {
-        self.queue || self.copy_prompt
+        self.queue || self.copy_prompt || self.pr_comment
     }
 
     /// Whether every channel of `self` is also in `other`.
     pub fn within(self, other: Self) -> bool {
-        (!self.queue || other.queue) && (!self.copy_prompt || other.copy_prompt)
+        (!self.queue || other.queue)
+            && (!self.copy_prompt || other.copy_prompt)
+            && (!self.pr_comment || other.pr_comment)
+            && (!self.request_changes || other.request_changes)
     }
 }
 

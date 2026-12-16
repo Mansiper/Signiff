@@ -114,19 +114,27 @@ mod tests {
     use super::*;
     use crate::db;
     use crate::publish::{NewReview, publish};
-    use crate::source::SourceSpec;
+    use crate::testing::TestRepo;
+
+    /// A repo with one uncommitted change, and a task about it.
+    fn new_review() -> (TestRepo, NewReview) {
+        let repo = TestRepo::new();
+        repo.commit_file("a.txt", "a\n");
+        repo.write("a.txt", "a\nb\n");
+        let review = NewReview {
+            repo: repo.path().to_string_lossy().into_owned(),
+            title: "First".into(),
+            summary: "Why".into(),
+            ..NewReview::default()
+        };
+        (repo, review)
+    }
 
     #[test]
     fn opening_reads_a_tab_and_republishing_keeps_one() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = db::open(dir.path()).unwrap();
-        let mut review = NewReview {
-            repo: "owner/name".into(),
-            source: SourceSpec::Pr { number: 1 },
-            title: "First".into(),
-            summary: "Why".into(),
-            ..NewReview::default()
-        };
+        let (_repo, mut review) = new_review();
         let id = publish(&mut conn, &review, &[]).unwrap().review_id;
 
         mark_opened(&conn, id).unwrap();
@@ -137,26 +145,20 @@ mod tests {
         assert_eq!(reviews.len(), 1);
         assert_eq!(reviews[0].title, "Second");
         assert_eq!(reviews[0].state, "in_review");
-        assert_eq!(reviews[0].revision, 0);
+        assert_eq!(reviews[0].revision, 2);
     }
 
     #[test]
     fn status_tells_the_state_and_knows_no_other_review() {
         let dir = tempfile::tempdir().unwrap();
         let mut conn = db::open(dir.path()).unwrap();
-        let review = NewReview {
-            repo: "owner/name".into(),
-            source: SourceSpec::Pr { number: 1 },
-            title: "First".into(),
-            summary: "Why".into(),
-            ..NewReview::default()
-        };
+        let (_repo, review) = new_review();
         let id = publish(&mut conn, &review, &[]).unwrap().review_id;
         mark_opened(&conn, id).unwrap();
 
         let status = status(&conn, id).unwrap().unwrap();
 
-        assert_eq!((status.state.as_str(), status.revision), ("in_review", 0));
+        assert_eq!((status.state.as_str(), status.revision), ("in_review", 1));
         assert_eq!(status.open_feedback, 0);
         assert_eq!(super::status(&conn, id + 1).unwrap(), None);
     }

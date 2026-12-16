@@ -105,11 +105,15 @@ export type ActionKind =
   | "commit"
   | "discard"
   | "mark_reviewed"
-  | "close";
+  | "close"
+  | PrActionKind;
+
+/** Done on GitHub: Undo cannot take them back. */
+export type PrActionKind = "pr_merge" | "pr_update_branch" | "pr_close" | "pr_revert_pr";
 
 export type Action =
   | { kind: "merge"; method: MergeMethod; remove_worktree: boolean; remember: boolean }
-  | { kind: Exclude<ActionKind, "merge"> };
+  | { kind: Exclude<ActionKind, "merge" | PrActionKind> };
 
 export interface ActionRequest {
   action: Action;
@@ -154,6 +158,44 @@ export interface HistoryEntry {
   created_at: number;
 }
 
+export type PrAction =
+  | { kind: "merge"; method: MergeMethod; remember: boolean }
+  | { kind: "update_branch" | "close" | "revert_pr" };
+
+export interface PrRequest {
+  action: PrAction;
+  revision: number;
+  /** The base branch the confirmation named. */
+  target: string | null;
+}
+
+export type PrOutcome =
+  | { outcome: "done"; url: string | null }
+  | { outcome: "moved" }
+  | { outcome: "blocked"; reason: string };
+
+export interface PrStatus {
+  pr: {
+    number: number;
+    title: string;
+    state: "open" | "closed" | "merged";
+    draft: boolean;
+    url: string;
+    base_ref: string;
+    head_sha: string;
+    mergeable_state: string;
+  };
+  ci: "none" | "pending" | "failing" | "passing";
+  checks: { name: string; state: "passing" | "failing" | "pending" }[];
+  protection: { protected: boolean; required_checks: string[] };
+  /** Whether Merge is enabled, and if not, why. */
+  merge: { allowed: boolean; reason: string | null };
+}
+
+export const prStatus = (reviewId: number) => invoke<PrStatus>("pr_status", { reviewId });
+export const runPrAction = (reviewId: number, request: PrRequest) =>
+  invoke<PrOutcome>("run_pr_action", { reviewId, request });
+
 export interface ActionBarState {
   actions: ActionKind[];
   branch: string | null;
@@ -186,6 +228,10 @@ export type FeedbackKind = "comments" | "conflict";
 export interface Channels {
   queue: boolean;
   copy_prompt: boolean;
+  /** A comment on the pull request (GitHub sources). */
+  pr_comment: boolean;
+  /** With the comment, a review that asks for changes. */
+  request_changes: boolean;
 }
 
 export interface FeedbackComment {

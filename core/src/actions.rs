@@ -286,6 +286,25 @@ fn has_changes(review: &Review) -> Result<bool> {
     Ok(repo.find_object(now.base, None)?.peel_to_tree()?.id() != now.head)
 }
 
+/// The commits a revert takes back: a range, or a merged pull request (the first parent of its
+/// merge commit up to the merge commit).
+fn reverted_range(conn: &Connection, review: &Review) -> Result<Option<(String, String)>> {
+    match &review.source {
+        SourceSpec::Range { base_sha, head_sha } => Ok(Some((base_sha.clone(), head_sha.clone()))),
+        SourceSpec::Pr { .. } => Ok(conn
+            .query_row(
+                "SELECT base_sha, head_sha, merged_by_agent FROM revisions
+                 WHERE review_id = ?1 ORDER BY number DESC LIMIT 1",
+                [review.id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get::<_, bool>(2)?)),
+            )
+            .optional()?
+            .filter(|(_, _, merged)| *merged)
+            .map(|(base, head, _)| (base, head))),
+        _ => Ok(None),
+    }
+}
+
 /// The source actions that make sense right now.
 fn source_actions(conn: &Connection, review: &Review, bar: &mut Bar) -> Result<()> {
     if matches!(review.state.as_str(), "closed" | "reverted") {
@@ -301,11 +320,14 @@ fn source_actions(conn: &Connection, review: &Review, bar: &mut Bar) -> Result<(
     }
     let repo = review.git()?;
     match &review.source {
-        SourceSpec::Pr { .. } => {}
-        SourceSpec::Range { base_sha, head_sha } => {
+        // Open pull requests are acted on through the host (`pr::run_action`).
+        SourceSpec::Pr { .. } | SourceSpec::Range { .. } => {
+            let Some((base_sha, head_sha)) = reverted_range(conn, review)? else {
+                return Ok(());
+            };
             bar.target = worktrees::current_branch(&repo);
             let short = |sha: &str| sha.chars().take(7).collect::<String>();
-            bar.range = Some(format!("{}..{}", short(base_sha), short(head_sha)));
+            bar.range = Some(format!("{}..{}", short(&base_sha), short(&head_sha)));
             if bar.target.is_some() {
                 bar.actions.push("revert");
             }
@@ -393,7 +415,12 @@ pub fn bar(conn: &Connection, review_id: i64) -> Result<Bar> {
     if !matches!(review.state.as_str(), "merged" | "reverted" | "closed") {
         bar.actions.push("close");
     }
-    bar.undo = bar.history.iter().find(|e| e.result == "done").cloned();
+    bar.undo = bar
+        .history
+        .iter()
+        .find(|e| e.result == "done")
+        .filter(|e| !is_remote(&e.kind))
+        .cloned();
     if let Some(last) = bar.history.first()
         && last.result == "conflict"
     {
@@ -455,12 +482,44 @@ fn finish(
     Ok(())
 }
 
-fn set_state(conn: &Connection, review_id: i64, state: &str) -> Result<()> {
+pub(crate) fn set_state(conn: &Connection, review_id: i64, state: &str) -> Result<()> {
     conn.execute(
         "UPDATE reviews SET state = ?2 WHERE id = ?1",
         params![review_id, state],
     )?;
     Ok(())
+}
+
+/// Records an action that was done on the host (a pull request), which Undo cannot reach.
+pub(crate) fn log(
+    conn: &Connection,
+    review_id: i64,
+    kind: &str,
+    target: &str,
+    previous_state: &str,
+    error: Option<String>,
+) -> Result<()> {
+    let record = Record {
+        previous_state: previous_state.to_owned(),
+        target: target.to_owned(),
+        ..Record::default()
+    };
+    let id = insert(conn, review_id, kind, &record)?;
+    let result = if error.is_some() { "failed" } else { "done" };
+    finish(conn, id, result, &record, error)
+}
+
+pub(crate) fn repo_id(conn: &Connection, review_id: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT repo_id FROM reviews WHERE id = ?1",
+        [review_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// Done on the host: nothing local to take back.
+fn is_remote(kind: &str) -> bool {
+    kind.starts_with("pr_")
 }
 
 fn signature(repo: &Repository) -> Result<Signature<'static>> {
@@ -609,14 +668,13 @@ fn plan(conn: &Connection, review: &Review, request: &Request) -> Result<Planned
             });
         }
         Action::Revert => {
-            let SourceSpec::Range { base_sha, head_sha } = &review.source else {
-                bail!("only a commit range can be reverted");
-            };
+            let (base_sha, head_sha) = reverted_range(conn, review)?
+                .context("only a commit range or a merged pull request can be reverted")?;
             let branch = current()?;
             confirmed(&branch)?;
             let tip = worktrees::tip(&repo, &branch).context("the branch has no commits")?;
-            let base = repo.revparse_single(base_sha)?.peel_to_commit()?.id();
-            let head = repo.revparse_single(head_sha)?.peel_to_commit()?.id();
+            let base = repo.revparse_single(&base_sha)?.peel_to_commit()?.id();
+            let head = repo.revparse_single(&head_sha)?.peel_to_commit()?.id();
             let message = format!(
                 "Revert \"{}\"\n\nThis reverts {base}..{head}.\n",
                 review.title
@@ -989,6 +1047,9 @@ pub fn undo(
     let Some((_, kind)) = latest.filter(|(id, _)| *id == action_id) else {
         bail!("only the latest action can be undone");
     };
+    if is_remote(&kind) {
+        bail!("a change made on GitHub cannot be undone from here");
+    }
     let record = record(conn, action_id)?;
 
     let mut stashed = false;

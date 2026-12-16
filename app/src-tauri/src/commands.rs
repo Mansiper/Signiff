@@ -7,6 +7,8 @@ use rusqlite::Connection;
 use signiff_core::actions::{self, Bar, Outcome, Request};
 use signiff_core::diff::FileDiff;
 use signiff_core::feedback::{self, Draft, Entry, Kind, Sent};
+use signiff_core::github::{GitHub, Status};
+use signiff_core::pr::{self, PrOutcome, PrRequest};
 use signiff_core::reviews::{self, Review};
 use signiff_core::settings::Settings;
 use signiff_core::view::{self, RevisionView};
@@ -53,7 +55,11 @@ pub fn set_viewed(
 
 #[tauri::command(async)]
 pub fn new_version(review_id: i64) -> Result<Option<String>, String> {
-    with_db(|conn, _| view::new_version(conn, review_id))
+    with_db(|conn, dir| {
+        // Offline or signed out, the last fetch still says what it says.
+        let _ = pr::refresh_github(conn, &dir, review_id);
+        view::new_version(conn, review_id)
+    })
 }
 
 #[tauri::command(async)]
@@ -77,6 +83,20 @@ pub fn run_action(review_id: i64, request: Request) -> Result<Outcome, String> {
     })
 }
 
+/// CI, mergeability and protection of a pull request, from GitHub.
+#[tauri::command(async)]
+pub fn pr_status(review_id: i64) -> Result<Status, String> {
+    with_db(|conn, _| pr::status(conn, &GitHub::connect()?, review_id))
+}
+
+#[tauri::command(async)]
+pub fn run_pr_action(review_id: i64, request: PrRequest) -> Result<PrOutcome, String> {
+    with_db(|conn, dir| {
+        let globs = Settings::load(&dir).indentation_sensitive;
+        pr::run_action(conn, &dir, &GitHub::connect()?, review_id, &request, &globs)
+    })
+}
+
 #[tauri::command(async)]
 pub fn undo_action(review_id: i64, action_id: i64, stash: bool) -> Result<Outcome, String> {
     with_db(|conn, dir| {
@@ -88,6 +108,7 @@ pub fn undo_action(review_id: i64, action_id: i64, stash: bool) -> Result<Outcom
 #[tauri::command(async)]
 pub fn load_revision(review_id: i64) -> Result<(), String> {
     with_db(|conn, dir| {
+        pr::refresh_github(conn, &dir, review_id)?;
         let globs = Settings::load(&dir).indentation_sensitive;
         publish::reload(conn, review_id, &globs).map(drop)
     })
@@ -126,12 +147,16 @@ pub fn feedback_preview(review_id: i64, request: feedback::Request) -> Result<St
 #[tauri::command(async)]
 pub fn send_feedback(review_id: i64, request: feedback::Request) -> Result<Sent, String> {
     with_db(|conn, dir| {
-        feedback::send(
-            conn,
-            review_id,
-            &request,
-            Settings::load(&dir).feedback_channels,
-        )
+        let global = Settings::load(&dir).feedback_channels;
+        if !request.channels.pr_comment {
+            return feedback::send(conn, review_id, &request, global);
+        }
+        let host = GitHub::connect()?;
+        let post = |text: &str, request_changes: bool| {
+            let conn = db::open(&dir)?;
+            pr::post_feedback(&conn, &host, review_id, text, request_changes)
+        };
+        feedback::send_with(conn, review_id, &request, global, Some(&post))
     })
 }
 
