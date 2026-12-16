@@ -12,6 +12,7 @@
   import ReviewPane from "./lib/ReviewPane.svelte";
   import Settings from "./lib/Settings.svelte";
   import Wizard from "./lib/Wizard.svelte";
+  import { watchForSmokeTest } from "./lib/smoke";
   import { sortReviews, type SortKey } from "./lib/display";
   import { getSettings, searchReviews, type Settings as UserSettings } from "./lib/settings";
 
@@ -121,6 +122,7 @@
   }
 
   onMount(() => {
+    watchForSmokeTest().catch(() => {});
     getSettings().then(
       (loaded) => {
         settings = loaded ?? undefined;

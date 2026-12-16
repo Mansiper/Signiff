@@ -2,13 +2,15 @@
 
 use std::process::{Command, Stdio};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
+use signiff_core::{onboarding, paths};
 
-/// The app is installed next to `signiff-mcp` (Tauri sidecar layout, and `target/<profile>`).
+/// The app is installed next to `signiff-mcp` (Tauri sidecar layout, and `target/<profile>`);
+/// an AppImage leaves a copy of this binary in the data directory and remembers its own path.
 pub fn launch_app() -> Result<()> {
-    let app =
-        std::env::current_exe()?.with_file_name(format!("signiff{}", std::env::consts::EXE_SUFFIX));
-    ensure!(app.is_file(), "{} does not exist", app.display());
+    let exe = std::env::current_exe()?;
+    let app = onboarding::app_to_launch(&paths::data_dir()?, &exe)
+        .with_context(|| format!("no Signiff app found for {}", exe.display()))?;
 
     let mut command = Command::new(&app);
     command

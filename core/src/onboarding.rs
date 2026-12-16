@@ -9,6 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+use crate::paths;
+
 pub const START: &str = "<!-- signiff:start -->";
 pub const END: &str = "<!-- signiff:end -->";
 
@@ -103,10 +105,64 @@ fn quote(path: &str) -> String {
     }
 }
 
-/// `signiff-mcp` is installed next to the app.
+/// Set by the AppImage runtime in the app it starts. The package is a read-only mount that
+/// exists only while the app runs, so nothing inside it can be handed to an agent.
+const APPIMAGE_ENV: &str = "APPIMAGE";
+
+/// Where an AppImage keeps its copy of `signiff-mcp`, and the path of the AppImage itself.
+const APPIMAGE_DIR: &str = "appimage";
+const APPIMAGE_PATH_FILE: &str = "appimage-path";
+
+fn mcp_file_name() -> String {
+    format!("signiff-mcp{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// `signiff-mcp` is installed next to the app (Tauri sidecar). Inside an AppImage it is the copy
+/// that [`remember_appimage`] made in the data directory.
 pub fn mcp_binary() -> Result<PathBuf> {
+    if std::env::var_os(APPIMAGE_ENV).is_some_and(|v| !v.is_empty()) {
+        return Ok(paths::data_dir()?.join(APPIMAGE_DIR).join(mcp_file_name()));
+    }
     let exe = std::env::current_exe()?;
-    Ok(exe.with_file_name(format!("signiff-mcp{}", std::env::consts::EXE_SUFFIX)))
+    Ok(exe.with_file_name(mcp_file_name()))
+}
+
+/// Inside an AppImage: copies the bundled `signiff-mcp` out of the mount and notes where the
+/// AppImage lives, so an agent can run the copy and the copy can start the app. Elsewhere it
+/// does nothing.
+pub fn remember_appimage(data_dir: &Path) -> Result<()> {
+    let Some(image) = std::env::var_os(APPIMAGE_ENV).filter(|v| !v.is_empty()) else {
+        return Ok(());
+    };
+    let bundled = std::env::current_exe()?.with_file_name(mcp_file_name());
+    install_appimage_files(data_dir, Path::new(&image), &bundled)
+}
+
+fn install_appimage_files(data_dir: &Path, image: &Path, bundled: &Path) -> Result<()> {
+    let dir = data_dir.join(APPIMAGE_DIR);
+    std::fs::create_dir_all(&dir)?;
+    // Copy to a new name first: a running `signiff-mcp` cannot be overwritten in place.
+    let target = dir.join(mcp_file_name());
+    let temporary = dir.join(format!("{}.new", mcp_file_name()));
+    std::fs::copy(bundled, &temporary)
+        .with_context(|| format!("cannot copy {}", bundled.display()))?;
+    std::fs::rename(&temporary, &target)?;
+    std::fs::write(
+        data_dir.join(APPIMAGE_PATH_FILE),
+        image.to_string_lossy().as_bytes(),
+    )?;
+    Ok(())
+}
+
+/// The app to start for `signiff-mcp`: the one next to it, else the AppImage that installed it.
+pub fn app_to_launch(data_dir: &Path, mcp_exe: &Path) -> Option<PathBuf> {
+    let sibling = mcp_exe.with_file_name(format!("signiff{}", std::env::consts::EXE_SUFFIX));
+    if sibling.is_file() {
+        return Some(sibling);
+    }
+    let image = std::fs::read_to_string(data_dir.join(APPIMAGE_PATH_FILE)).ok()?;
+    let image = PathBuf::from(image.trim());
+    image.is_file().then_some(image)
 }
 
 /// The instruction snippet, from the same catalog as the UI.
@@ -306,6 +362,44 @@ mod tests {
     use super::*;
 
     const SNIPPET: &str = "## Review\ncall publish_review";
+
+    #[test]
+    fn an_appimage_leaves_a_copy_and_its_own_path() {
+        let data = tempfile::tempdir().unwrap();
+        let mount = tempfile::tempdir().unwrap();
+        let bundled = mount.path().join(mcp_file_name());
+        std::fs::write(&bundled, "binary").unwrap();
+        let image = mount.path().join("Signiff.AppImage");
+        std::fs::write(&image, "image").unwrap();
+
+        install_appimage_files(data.path(), &image, &bundled).unwrap();
+        // Again, as on the next start: the old copy is replaced.
+        install_appimage_files(data.path(), &image, &bundled).unwrap();
+
+        let copy = data.path().join(APPIMAGE_DIR).join(mcp_file_name());
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), "binary");
+        // `signiff-mcp` from the data dir has no app next to it: it starts the AppImage.
+        let mcp = data.path().join(APPIMAGE_DIR).join(mcp_file_name());
+        assert_eq!(app_to_launch(data.path(), &mcp), Some(image));
+    }
+
+    #[test]
+    fn the_app_next_to_signiff_mcp_wins() {
+        let data = tempfile::tempdir().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let app = bin
+            .path()
+            .join(format!("signiff{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&app, "").unwrap();
+
+        let found = app_to_launch(data.path(), &bin.path().join(mcp_file_name()));
+
+        assert_eq!(found, Some(app));
+        assert_eq!(
+            app_to_launch(data.path(), &data.path().join(mcp_file_name())),
+            None
+        );
+    }
 
     #[test]
     fn appends_a_block_and_keeps_the_rest() {

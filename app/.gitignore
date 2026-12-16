@@ -3,3 +3,4 @@ dist/
 src/lib/paraglide/
 src-tauri/gen/
 project.inlang/cache/
+src-tauri/binaries/

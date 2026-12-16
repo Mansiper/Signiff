@@ -2,11 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod smoke;
 mod tray;
+mod update;
 
 use anyhow::Result;
 use signiff_core::settings::Settings;
-use signiff_core::{db, notify, paths, retention, reviews};
+use signiff_core::{db, notify, onboarding, paths, retention, reviews};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_notification::NotificationExt;
@@ -72,6 +74,7 @@ fn start_up(app: &AppHandle) -> Result<()> {
         .filter(|r| r.state == "unread")
         .count();
     tray::set_unread(app, unread);
+    onboarding::remember_appimage(&dir)?;
     Ok(())
 }
 
@@ -135,11 +138,15 @@ fn main() {
             commands::store_github_token,
             commands::register_clone,
             commands::search_reviews,
+            smoke::smoke_mode,
+            smoke::smoke_pass,
             set_autostart,
             autostart_enabled,
         ])
         .setup(|app| {
-            tray::create(app.handle())?;
+            let updates = update::init(app.handle());
+            tray::create(app.handle(), updates)?;
+            smoke::start(app.handle());
             if let Err(error) = start_up(app.handle()) {
                 eprintln!("signiff: {error:#}");
             }
