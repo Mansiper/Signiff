@@ -58,6 +58,34 @@ describe("display rules", () => {
     expect(build(files).map((row) => row.type)).toEqual(["file", "hunk", "hunk"]);
   });
 
+  it("flags an unverified refactor, and only that, for expansion", () => {
+    const rowsOf = build([
+      file("a.rs", [
+        hunk("bad", refactor("Renamed", { status: "unverified" })),
+        hunk("ok", refactor("Reformatted", { status: "format" })),
+        hunk("plain", refactor("Other language", { status: "unsupported" })),
+      ]),
+    ]);
+    expect(rowsOf.filter((row) => row.type === "refactor").map((row) => row.warning)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("warns for a group when any member is unverified", () => {
+    const files = [
+      file("a.rs", [
+        hunk("1", refactor("Renamed", { status: "format" })),
+        hunk("2", refactor("Renamed", { status: "unverified" })),
+      ]),
+    ];
+    const result = rows(sections(files, [], "tree", false, allKinds), [
+      { title: "Rename", hunk_ids: ["1", "2"] },
+    ]);
+    expect(result.find((row) => row.type === "refactor")).toMatchObject({ warning: true });
+  });
+
   it("collapses a refactor hunk to its description", () => {
     const rowsOf = build([file("a.rs", [hunk("r", refactor("Renamed a to b"))])]);
 

@@ -17,6 +17,7 @@ use crate::git::{self, Snapshot};
 use crate::pr;
 use crate::repos::{self, RepoRef};
 use crate::source::SourceSpec;
+use crate::verify::{self, Verification};
 
 #[derive(Debug, Clone, Default)]
 pub struct NewReview {
@@ -241,7 +242,28 @@ fn save(
         Some(previous) if keep_order => previous.reading_order(&tx, &matches)?,
         _ => review.reading_order.clone(),
     };
-    store(&tx, revision_id, &reading_order, &merged)?;
+    let claims: HashSet<&str> = hunks
+        .iter()
+        .map(|(_, h)| h.id.as_str())
+        .filter(|id| {
+            merged
+                .annotations
+                .get(*id)
+                .is_some_and(|a| a.kind == Kind::Refactor)
+        })
+        .collect();
+    let verdicts = verify::verify_claims(&git, snapshot, &files, &claims, &merged.groups)?;
+    for (path, hunk) in &hunks {
+        if verdicts.get(&hunk.id).is_some_and(Verification::failed) {
+            warnings.push(format!(
+                "Hunk {} ({path}) is labelled refactor, but that could not be verified: \
+                 behaviour may have changed. Label it significant, or split the refactor from \
+                 the change.",
+                hunk.id
+            ));
+        }
+    }
+    store(&tx, revision_id, &reading_order, &merged, &verdicts)?;
 
     if let Some(previous) = &previous {
         for (id, old_id) in &matches {
@@ -653,6 +675,7 @@ fn store(
     revision_id: i64,
     reading_order: &[ReadingStep],
     merged: &Merged,
+    verdicts: &HashMap<String, Verification>,
 ) -> Result<()> {
     let mut group_of = HashMap::new();
     for (index, group) in merged.groups.iter().enumerate() {
@@ -685,10 +708,15 @@ fn store(
         )?;
     }
     for (id, annotation) in &merged.annotations {
+        let (verification, detail) = match verdicts.get(id).map(Verification::to_db) {
+            Some((verification, detail)) => (Some(verification), detail),
+            None => (None, None),
+        };
         conn.execute(
             "INSERT INTO annotations
-                 (revision_id, hunk_id, kind, what, why, group_id, from_previous)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 (revision_id, hunk_id, kind, what, why, group_id, from_previous,
+                  verification, verification_detail)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 revision_id,
                 id,
@@ -697,6 +725,8 @@ fn store(
                 annotation.why,
                 group_of.get(id.as_str()),
                 annotation.from_previous,
+                verification,
+                detail,
             ],
         )?;
     }
@@ -957,5 +987,97 @@ mod tests {
             "{error:#}"
         );
         drop(setup.data);
+    }
+
+    fn range(repo: &TestRepo) -> SourceSpec {
+        let git = repo.open();
+        let head = git.head().unwrap().peel_to_commit().unwrap();
+        SourceSpec::Range {
+            base_sha: head.parent_id(0).unwrap().to_string(),
+            head_sha: head.id().to_string(),
+        }
+    }
+
+    /// A Rust file whose one function changes as `after`; returns the hunk ID.
+    fn rust_change(setup: &mut Setup, after: &str) -> String {
+        setup.repo.checkout("main");
+        setup.repo.checkout_new("rust");
+        setup
+            .repo
+            .commit_file("lib.rs", "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n");
+        setup.repo.commit_file("lib.rs", after);
+        let source = range(&setup.repo);
+        let repo = setup.repo.path().to_str().unwrap();
+        let (_, files) = current_diff(&setup.conn, repo, &source, &[]).unwrap();
+        files[0].hunks[0].id.clone()
+    }
+
+    fn rust_review(setup: &Setup, id: &str) -> NewReview {
+        NewReview {
+            source: range(&setup.repo),
+            ..setup.review(vec![refactor(id)])
+        }
+    }
+
+    #[test]
+    fn a_behaviour_change_labelled_refactor_is_unverified_and_warned_about() {
+        let mut setup = setup();
+        let id = rust_change(
+            &mut setup,
+            "fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n",
+        );
+
+        let published = setup.publish(&rust_review(&setup, &id)).unwrap();
+
+        assert_eq!(published.warnings.len(), 1, "{:?}", published.warnings);
+        assert!(published.warnings[0].contains(&id));
+        let view = view::revision(&setup.conn, published.review_id, None, &[])
+            .unwrap()
+            .unwrap();
+        let annotation = view.files[0].hunks[0].annotation.as_ref().unwrap();
+        assert_eq!(annotation.verification, Some(Verification::Unverified));
+    }
+
+    #[test]
+    fn a_verified_refactor_has_no_warning_and_shows_its_proof() {
+        let mut setup = setup();
+        let id = rust_change(
+            &mut setup,
+            "fn sum(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
+        );
+
+        let published = setup.publish(&rust_review(&setup, &id)).unwrap();
+
+        assert!(published.warnings.is_empty(), "{:?}", published.warnings);
+        let view = view::revision(&setup.conn, published.review_id, None, &[])
+            .unwrap()
+            .unwrap();
+        let annotation = view.files[0].hunks[0].annotation.as_ref().unwrap();
+        assert_eq!(
+            annotation.verification,
+            Some(Verification::Rename {
+                mapping: vec![("add".into(), "sum".into())]
+            })
+        );
+    }
+
+    #[test]
+    fn refactors_in_unsupported_files_are_not_warned_about() {
+        let mut setup = setup();
+        let ids = setup.ids();
+
+        let published = setup
+            .publish(&setup.review(vec![refactor(&ids[0])]))
+            .unwrap();
+
+        assert!(published.warnings.is_empty());
+        let view = view::revision(&setup.conn, published.review_id, None, &[])
+            .unwrap()
+            .unwrap();
+        let hunk = &view.files[0].hunks[0];
+        assert_eq!(
+            hunk.annotation.as_ref().unwrap().verification,
+            Some(Verification::Unsupported)
+        );
     }
 }

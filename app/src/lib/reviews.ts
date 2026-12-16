@@ -30,7 +30,16 @@ export interface Annotation {
   what: string;
   why: string | null;
   from_previous: boolean;
+  /** What the check of a `refactor` claim found. */
+  verification?: Verification | null;
 }
+
+export type Verification =
+  | { status: "format" }
+  | { status: "moved"; direction: "to" | "from"; path: string; hunk_id: string }
+  | { status: "rename"; mapping: [string, string][] }
+  | { status: "unverified" }
+  | { status: "unsupported" };
 
 export interface Hunk {
   id: string;
@@ -51,7 +60,7 @@ export interface DiffFile {
   path: string;
   old_path?: string | null;
   status: "added" | "deleted" | "modified" | "renamed";
-  noise?: "lock" | "generated" | "binary" | null;
+  noise?: "lock" | "generated" | "binary" | "ignored" | null;
   hunks: Hunk[];
 }
 

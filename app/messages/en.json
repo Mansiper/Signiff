@@ -152,5 +152,13 @@
   "feedback_state_handled": "handled",
   "feedback_revision": "revision {number}",
   "feedback_note": "Agent's note:",
-  "feedback_failed": "Cannot load the feedback:"
+  "feedback_failed": "Cannot load the feedback:",
+  "noise_ignored": "ignored by repo settings",
+  "verified_format": "Verified: formatting only",
+  "verified_moved_to": "Verified: moved to {path}",
+  "verified_moved_from": "Verified: moved from {path}",
+  "verified_rename": "Verified rename: {mapping}",
+  "unverified": "Claimed refactor, behaviour may change",
+  "unsupported": "Not checked: no grammar for this language",
+  "go_to_hunk": "Show"
 }
