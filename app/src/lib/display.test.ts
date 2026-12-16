@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { allKinds, counts, progress, rowOf, rows, sections, sides, treeCompare } from "./display";
+import {
+  allKinds,
+  counts,
+  isSignificantRow,
+  isStepRow,
+  neighbour,
+  progress,
+  rowOf,
+  rows,
+  sections,
+  sides,
+  sortReviews,
+  treeCompare,
+} from "./display";
 import { file, hunk, refactor, significant } from "./fixtures";
 
 const paths = (list: ReturnType<typeof sections>) =>
@@ -159,5 +172,74 @@ describe("sides", () => {
         { fromA: 6, toA: 6, fromB: 6, toB: 8 },
       ],
     });
+  });
+});
+
+describe("sortReviews", () => {
+  const r = (id: number, repo: string, state: string, updated_at: number) => ({
+    id,
+    repo,
+    state,
+    updated_at,
+  });
+  const list = [r(1, "b", "merged", 10), r(2, "a", "unread", 5), r(3, "a", "closed", 20)];
+  const ids = (key: Parameters<typeof sortReviews>[1]) =>
+    sortReviews(list, key).map((review) => review.id);
+
+  it("orders by time, repository or state, and ties newest first", () => {
+    expect(ids("time")).toEqual([3, 1, 2]);
+    expect(ids("repo")).toEqual([3, 2, 1]);
+    expect(ids("state")).toEqual([3, 1, 2]);
+  });
+
+  it("does not reorder its input", () => {
+    sortReviews(list, "repo");
+    expect(list.map((review) => review.id)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("neighbour", () => {
+  const all = rows(
+    sections(
+      [file("a.rs", [hunk("1", significant()), hunk("2", refactor()), hunk("3", significant())])],
+      [],
+      "tree",
+      false,
+      allKinds,
+    ),
+    [],
+  );
+  const key = (id: string) => rowOf(all, id);
+  const hunkId = (row: ReturnType<typeof neighbour>) =>
+    row?.type === "hunk" ? row.hunk.id : undefined;
+
+  it("steps over rows that are not significant, both ways", () => {
+    expect(hunkId(neighbour(all, isSignificantRow, undefined, 1))).toBe("1");
+    expect(hunkId(neighbour(all, isSignificantRow, key("1"), 1))).toBe("3");
+    expect(hunkId(neighbour(all, isSignificantRow, key("3"), -1))).toBe("1");
+  });
+
+  it("stops at the ends", () => {
+    expect(neighbour(all, isSignificantRow, key("3"), 1)).toBeUndefined();
+    expect(neighbour(all, isSignificantRow, key("1"), -1)).toBeUndefined();
+  });
+
+  it("finds a step from a hunk in it", () => {
+    const withSteps = rows(
+      sections(
+        [file("a.rs", [hunk("1", significant())]), file("b.rs", [hunk("2", significant())])],
+        [
+          { title: "One", note: null, files: ["a.rs"], hunk_ids: [] },
+          { title: "Two", note: null, files: ["b.rs"], hunk_ids: [] },
+        ],
+        "reading",
+        false,
+        allKinds,
+      ),
+      [],
+    );
+    const first = rowOf(withSteps, "1");
+    const next = neighbour(withSteps, isStepRow, first, 1);
+    expect(next?.type === "step" && next.title).toBe("Two");
   });
 });

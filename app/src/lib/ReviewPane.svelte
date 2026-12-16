@@ -8,12 +8,25 @@
     filters: Filters;
   }
   const tabs = new Map<number, TabView>();
-  const SPLIT_KEY = "signiff.split";
 </script>
 
 <script lang="ts">
+  import { onMount } from "svelte";
   import { m } from "./paraglide/messages.js";
-  import { counts, progress, rowOf, rows, sections, treeCompare, type Kind } from "./display";
+  import {
+    counts,
+    isSignificantRow,
+    isStepRow,
+    neighbour,
+    progress,
+    rowOf,
+    rows,
+    sections,
+    treeCompare,
+    type Kind,
+    type Row,
+  } from "./display";
+  import { getSettings, saveSettings } from "./settings";
   import ActionBar from "./ActionBar.svelte";
   import FeedbackHistory from "./FeedbackHistory.svelte";
   import HunkDiff from "./HunkDiff.svelte";
@@ -50,7 +63,9 @@
   let linkError = $state("");
   let loaded = $state(false);
   let expanded = $state<Record<string, boolean>>({});
-  let split = $state(localStorage.getItem(SPLIT_KEY) === "true");
+  // The default comes from the settings; a switch in the toolbar changes the setting itself.
+  let split = $state(false);
+  let cursor = $state<string>();
   let pane = $state<HTMLElement>();
   /** Text of the inline comments being written; a key means that hunk is being edited. */
   let drafts = $state<Record<string, string>>({});
@@ -237,13 +252,73 @@
   const title = (file: DiffFile) =>
     file.old_path ? `${file.old_path} → ${file.path}` : file.path;
 
-  function setSplit(value: boolean) {
+  async function setSplit(value: boolean) {
     split = value;
-    localStorage.setItem(SPLIT_KEY, String(value));
+    try {
+      const settings = await getSettings();
+      if (settings) await saveSettings({ ...settings, split_view: value });
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  onMount(() => {
+    getSettings().then(
+      (settings) => (split = settings?.split_view ?? false),
+      () => {},
+    );
+  });
+
+  /** Moves the keyboard cursor to a row and brings it into view. */
+  function goTo(row: Row | undefined) {
+    if (!row) return;
+    cursor = row.key;
+    if (row.type === "hunk") expanded[row.key] = true;
+    const target = [...pane!.querySelectorAll<HTMLElement>("[data-row]")].find(
+      (element) => element.dataset.row === row.key,
+    );
+    target?.scrollIntoView?.({ block: "start" });
+  }
+
+  function keydown(event: KeyboardEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      sendBack ||
+      !pane ||
+      compare ||
+      target?.closest("input, textarea, select, [contenteditable], dialog")
+    ) {
+      return;
+    }
+    switch (event.key) {
+      case "j":
+        goTo(neighbour(diffRows, isSignificantRow, cursor, 1));
+        break;
+      case "k":
+        goTo(neighbour(diffRows, isSignificantRow, cursor, -1));
+        break;
+      case "n":
+        goTo(neighbour(diffRows, isStepRow, cursor, 1));
+        break;
+      case "v": {
+        const row = diffRows.find((r) => r.key === cursor);
+        if (row?.type === "hunk") toggleViewed(row.hunk);
+        break;
+      }
+      case "r":
+        // The action bar owns the rules for when a review can be marked reviewed.
+        document
+          .querySelector<HTMLButtonElement>('[data-action="mark_reviewed"]:not(:disabled)')
+          ?.click();
+        break;
+    }
   }
 </script>
 
-<svelte:window onfocus={checkMoved} />
+<svelte:window onfocus={checkMoved} onkeydown={keydown} />
 
 {#snippet hunkView(hunk: Hunk, annotated: boolean)}
   <div class="hunk" class:unexplained={annotated && !hunk.annotation}>
@@ -481,7 +556,7 @@
 
         <div class="diffs" bind:this={pane}>
           {#each diffRows as row (row.key)}
-            <section data-row={row.key}>
+            <section data-row={row.key} class:cursor={cursor === row.key}>
               {#if row.type === "step"}
                 <h2 class="step">
                   {row.number ? `${row.number}. ${row.title}` : m.other_changes()}
@@ -554,6 +629,11 @@
 </article>
 
 <style>
+  section.cursor {
+    outline: 2px solid #0969da66;
+    outline-offset: 2px;
+  }
+
   article {
     display: flex;
     flex-direction: column;

@@ -64,6 +64,46 @@ pub fn list(conn: &Connection) -> Result<Vec<Review>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Ids of the reviews whose title, summary or annotations (any revision) contain every word of
+/// `query`, case-insensitively. An empty query matches nothing.
+pub fn search(conn: &Connection, query: &str) -> Result<Vec<i64>> {
+    let words: Vec<String> = query
+        .split_whitespace()
+        .map(|word| {
+            let escaped = word
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            format!("%{escaped}%")
+        })
+        .collect();
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    // One text per review; a word may sit in any part of it.
+    let mut statement = conn.prepare(
+        "SELECT r.id FROM reviews r WHERE (
+             r.task_title || char(10) || r.task_summary || char(10) ||
+             COALESCE((SELECT group_concat(a.what || char(10) || COALESCE(a.why, ''), char(10))
+                       FROM annotations a JOIN revisions v ON v.id = a.revision_id
+                       WHERE v.review_id = r.id), '')
+         ) LIKE ?1 ESCAPE '\\'
+         ORDER BY r.updated_at DESC, r.id DESC",
+    )?;
+    // Every word must match: intersect the per-word results.
+    let mut found: Option<Vec<i64>> = None;
+    for word in &words {
+        let ids: Vec<i64> = statement
+            .query_map([word], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        found = Some(match found {
+            None => ids,
+            Some(previous) => previous.into_iter().filter(|id| ids.contains(id)).collect(),
+        });
+    }
+    Ok(found.unwrap_or_default())
+}
+
 /// What an agent polling for the outcome of a review needs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Status {
@@ -146,6 +186,34 @@ mod tests {
         assert_eq!(reviews[0].title, "Second");
         assert_eq!(reviews[0].state, "in_review");
         assert_eq!(reviews[0].revision, 2);
+    }
+
+    #[test]
+    fn search_finds_titles_summaries_and_annotations_by_every_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = db::open(dir.path()).unwrap();
+        let (_repo, review) = new_review();
+        let id = publish(&mut conn, &review, &[]).unwrap().review_id;
+        conn.execute(
+            "INSERT INTO annotations (revision_id, hunk_id, kind, what, why)
+             SELECT id, 'h_1', 'significant', 'Retries Webhook', '100% safe_ty' FROM revisions",
+            [],
+        )
+        .unwrap();
+
+        let found = |query: &str| search(&conn, query).unwrap();
+
+        assert_eq!(found("first"), [id]);
+        assert_eq!(found("WHY"), [id]);
+        assert_eq!(found("webhook retries"), [id]);
+        assert_eq!(found("100% safe_ty"), [id]);
+        assert_eq!(found("first nothing"), Vec::<i64>::new());
+        assert_eq!(
+            found("100_ safe"),
+            Vec::<i64>::new(),
+            "wildcards are plain text"
+        );
+        assert_eq!(found("  "), Vec::<i64>::new());
     }
 
     #[test]

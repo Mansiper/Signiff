@@ -10,6 +10,10 @@
     type Source,
   } from "./lib/reviews";
   import ReviewPane from "./lib/ReviewPane.svelte";
+  import Settings from "./lib/Settings.svelte";
+  import Wizard from "./lib/Wizard.svelte";
+  import { sortReviews, type SortKey } from "./lib/display";
+  import { getSettings, searchReviews, type Settings as UserSettings } from "./lib/settings";
 
   let reviews = $state<Review[]>([]);
   let selectedId = $state<number>();
@@ -21,8 +25,42 @@
   /** Showing the finished tabs instead of the inbox. */
   let archive = $state(false);
   const archived = $derived(reviews.filter(finished).length);
+
+  let screen = $state<"reviews" | "settings" | "wizard">("reviews");
+  let settings = $state<UserSettings>();
+  /** Tabs, or the sortable list of everything in the inbox. */
+  let view = $state<"tabs" | "list">("tabs");
+  let sort = $state<SortKey>("time");
+  let query = $state("");
+  /** Ids matching the search, or undefined without a search. */
+  let hits = $state<Set<number>>();
+
+  // The newest search wins, whatever order the answers come in.
+  let searches = 0;
+  $effect(() => {
+    const text = query.trim();
+    const mine = ++searches;
+    if (!text) {
+      hits = undefined;
+      return;
+    }
+    searchReviews(text).then(
+      (ids) => mine === searches && (hits = new Set(ids)),
+      (e) => mine === searches && (error = String(e)),
+    );
+  });
+
   // A tab finished just now stays until the user leaves it, with its undo at hand.
-  const shown = $derived(reviews.filter((r) => r.id === selectedId || finished(r) === archive));
+  const shown = $derived(
+    sortReviews(
+      reviews.filter(
+        (r) =>
+          (r.id === selectedId && !hits) ||
+          (finished(r) === archive && (!hits || hits.has(r.id))),
+      ),
+      view === "list" ? sort : "time",
+    ),
+  );
   // The open tab stays open when new reviews arrive above it.
   const selected = $derived(reviews.find((r) => r.id === selectedId) ?? shown[0]);
 
@@ -59,7 +97,37 @@
     await open(selected);
   }
 
+  /** Tabs follow the list's order; the keys step through them. */
+  function nextTab() {
+    if (shown.length < 2) return;
+    const at = shown.findIndex((r) => r.id === selected?.id);
+    const next = shown[(at + 1) % shown.length];
+    selectedId = next.id;
+    open(next);
+  }
+
+  function keydown(event: KeyboardEvent) {
+    const target = event.target instanceof Element ? event.target : null;
+    if (
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      screen !== "reviews" ||
+      target?.closest("input, textarea, select, [contenteditable], dialog")
+    ) {
+      return;
+    }
+    if (event.key === "t") nextTab();
+  }
+
   onMount(() => {
+    getSettings().then(
+      (loaded) => {
+        settings = loaded ?? undefined;
+        if (loaded && !loaded.onboarded) screen = "wizard";
+      },
+      () => {},
+    );
     // Started hidden in the tray, nothing has been seen yet.
     refresh().then(() => {
       if (document.hasFocus()) open(selected);
@@ -94,7 +162,7 @@
   };
 </script>
 
-<svelte:window onfocus={focused} />
+<svelte:window onfocus={focused} onkeydown={keydown} />
 
 <!-- Agent text is untrusted: it is only ever rendered as plain text. -->
 <main>
@@ -102,13 +170,93 @@
     <p class="error" role="alert">{m.load_failed()} {error}</p>
   {/if}
 
-  {#if archived || archive}
-    <button class="archive" aria-pressed={archive} onclick={toggleArchive}>
-      {m.archive({ count: archived })}
-    </button>
-  {/if}
+  {#if screen === "wizard" && settings}
+    <Wizard
+      {settings}
+      ondone={(next) => {
+        settings = next;
+        screen = "reviews";
+      }}
+    />
+  {:else if screen === "settings" && settings}
+    <Settings
+      {settings}
+      onsaved={(next) => (settings = next)}
+      onwizard={() => (screen = "wizard")}
+      onclose={() => (screen = "reviews")}
+    />
+  {:else}
+  <div class="top">
+    {#if archive}
+      <input
+        type="search"
+        placeholder={m.search_archive()}
+        aria-label={m.search_archive()}
+        bind:value={query}
+      />
+    {/if}
+    <span class="switch">
+      <button class="plain" aria-pressed={view === "tabs"} onclick={() => (view = "tabs")}>
+        {m.view_tabs()}
+      </button>
+      <button class="plain" aria-pressed={view === "list"} onclick={() => (view = "list")}>
+        {m.view_list()}
+      </button>
+    </span>
+    {#if archived || archive}
+      <button class="plain archive" aria-pressed={archive} onclick={toggleArchive}>
+        {m.archive({ count: archived })}
+      </button>
+    {/if}
+    {#if settings}
+      <button class="plain" onclick={() => (screen = "settings")}>{m.settings()}</button>
+    {/if}
+  </div>
 
-  {#if selected}
+  {#if view === "list" && shown.length}
+    <table class="list">
+      <thead>
+        <tr>
+          <th><button class="plain" aria-pressed={sort === "time"} onclick={() => (sort = "time")}>{m.sort_time()}</button></th>
+          <th><button class="plain" aria-pressed={sort === "repo"} onclick={() => (sort = "repo")}>{m.sort_repo()}</button></th>
+          <th>{m.column_title()}</th>
+          <th>{m.column_source()}</th>
+          <th><button class="plain" aria-pressed={sort === "state"} onclick={() => (sort = "state")}>{m.sort_state()}</button></th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each shown as review (review.id)}
+          <tr
+            class:current={review.id === selected?.id}
+            tabindex="0"
+            onclick={() => {
+              selectedId = review.id;
+              view = "tabs";
+              open(review);
+            }}
+            onkeydown={(event) => {
+              if (event.key === "Enter") {
+                selectedId = review.id;
+                view = "tabs";
+                open(review);
+              }
+            }}
+          >
+            <td>{new Date(review.updated_at * 1000).toLocaleString()}</td>
+            <td>{repoName(review.repo)}</td>
+            <td>
+              {#if review.state === "unread"}<span class="unread" aria-hidden="true">●</span>{/if}
+              {review.title}
+            </td>
+            <td>{sourceBadge(review.source)}</td>
+            <td>{stateLabels[review.state]?.() ?? review.state}</td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  {:else if hits && shown.length === 0}
+    <p class="empty-search">{m.search_none()}</p>
+  {:else if selected && shown.length}
     <div class="tabs" role="tablist" aria-label={m.inbox()}>
       {#each shown as review (review.id)}
         <button
@@ -145,6 +293,7 @@
       <h1>{m.empty_title()}</h1>
       <p>{m.empty_hint()}</p>
     </div>
+  {/if}
   {/if}
 </main>
 
@@ -186,12 +335,57 @@
     background: #8883;
   }
 
-  button.archive {
+  .top {
+    display: flex;
     flex: none;
-    align-self: flex-end;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 2px 10px;
+  }
+
+  .top input[type="search"] {
+    margin-right: auto;
+  }
+
+  button.plain {
+    flex: none;
     padding: 2px 10px;
     border: 0;
     font-size: 12px;
+  }
+
+  button.plain[aria-pressed="true"] {
+    background: #8883;
+  }
+
+  .switch {
+    display: flex;
+  }
+
+  .list {
+    width: 100%;
+    border-collapse: collapse;
+    overflow: auto;
+  }
+
+  .list th,
+  .list td {
+    padding: 4px 10px;
+    text-align: left;
+    border-bottom: 1px solid #8884;
+  }
+
+  .list tbody tr {
+    cursor: pointer;
+  }
+
+  .list tr.current {
+    background: #8883;
+  }
+
+  .empty-search {
+    padding: 0 20px;
   }
 
   .repo,

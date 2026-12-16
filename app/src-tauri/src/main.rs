@@ -5,8 +5,11 @@ mod commands;
 mod tray;
 
 use anyhow::Result;
-use signiff_core::{notify, paths};
+use signiff_core::settings::Settings;
+use signiff_core::{db, notify, paths, retention, reviews};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_notification::NotificationExt;
 
 /// Set by `signiff-mcp` when it starts the app for a new review.
 const HIDDEN_FLAG: &str = "--hidden";
@@ -27,12 +30,65 @@ fn show_main_window(app: &AppHandle) {
 fn listen_for_reviews(app: AppHandle) -> Result<()> {
     let server = notify::Server::bind(&paths::data_dir()?)?;
     std::thread::spawn(move || {
-        server.serve(move |_review_id| {
+        server.serve(move |review_id| {
             // The UI reloads on focus too, so a lost event is not fatal.
             let _ = app.emit("reviews-changed", ());
+            if let Err(error) = announce(&app, review_id) {
+                eprintln!("signiff: {error:#}");
+            }
         });
     });
     Ok(())
+}
+
+/// Updates the tray badge, and tells the user about a review they have not seen yet.
+fn announce(app: &AppHandle, review_id: i64) -> Result<()> {
+    let dir = paths::data_dir()?;
+    let conn = db::open(&dir)?;
+    let list = reviews::list(&conn)?;
+    tray::set_unread(app, list.iter().filter(|r| r.state == "unread").count());
+    let new = list
+        .iter()
+        .find(|r| r.id == review_id && r.state == "unread");
+    if let Some(review) = new
+        && Settings::load(&dir).notifications
+    {
+        app.notification()
+            .builder()
+            .title(tray::message("notification_title")?)
+            .body(&review.title)
+            .show()?;
+    }
+    Ok(())
+}
+
+/// Prunes old archived reviews and backups, then sets the badge for what is waiting.
+fn start_up(app: &AppHandle) -> Result<()> {
+    let dir = paths::data_dir()?;
+    let conn = db::open(&dir)?;
+    retention::prune(&conn, Settings::load(&dir).retention_days)?;
+    let unread = reviews::list(&conn)?
+        .iter()
+        .filter(|r| r.state == "unread")
+        .count();
+    tray::set_unread(app, unread);
+    Ok(())
+}
+
+#[tauri::command]
+fn autostart_enabled(app: AppHandle) -> Result<bool, String> {
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let launch = app.autolaunch();
+    let result = if enabled {
+        launch.enable()
+    } else {
+        launch.disable()
+    };
+    result.map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -45,6 +101,12 @@ fn main() {
         }))
         // The UI may open task links; `capabilities` limits it to web addresses.
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
+        // Started with `--hidden`, so that a login start goes to the tray.
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![HIDDEN_FLAG]),
+        ))
         .invoke_handler(tauri::generate_handler![
             commands::list_reviews,
             commands::mark_opened,
@@ -63,9 +125,24 @@ fn main() {
             commands::feedback_preview,
             commands::send_feedback,
             commands::feedback_history,
+            commands::get_settings,
+            commands::save_settings,
+            commands::onboarding,
+            commands::plan_snippet,
+            commands::apply_snippet,
+            commands::mcp_clock,
+            commands::mcp_seen,
+            commands::store_github_token,
+            commands::register_clone,
+            commands::search_reviews,
+            set_autostart,
+            autostart_enabled,
         ])
         .setup(|app| {
             tray::create(app.handle())?;
+            if let Err(error) = start_up(app.handle()) {
+                eprintln!("signiff: {error:#}");
+            }
             // Without the socket the app still works; new reviews show up on focus.
             if let Err(error) = listen_for_reviews(app.handle().clone()) {
                 eprintln!("signiff: {error:#}");
