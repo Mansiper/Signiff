@@ -22,6 +22,7 @@ export interface Review {
   revision: number;
   significant: number;
   viewed: number;
+  feedback_events: number;
 }
 
 export interface Annotation {
@@ -42,6 +43,8 @@ export interface Hunk {
   whitespace_only?: boolean;
   annotation: Annotation | null;
   viewed: boolean;
+  /** The user's inline comment, until it is sent back. */
+  comment: string | null;
 }
 
 export interface DiffFile {
@@ -170,6 +173,71 @@ export const undoAction = (reviewId: number, actionId: number, stash: boolean) =
   invoke<Outcome>("undo_action", { reviewId, actionId, stash });
 /** Snapshots the source as it is now as a new revision. */
 export const loadRevision = (reviewId: number) => invoke<void>("load_revision", { reviewId });
+
+export const setComment = (
+  reviewId: number,
+  number: number,
+  hunkId: string,
+  text: string | null,
+) => invoke<void>("set_comment", { reviewId, number, hunkId, text });
+
+export type FeedbackKind = "comments" | "conflict";
+
+export interface Channels {
+  queue: boolean;
+  copy_prompt: boolean;
+}
+
+export interface FeedbackComment {
+  hunk_id: string;
+  path: string;
+  header: string;
+  text: string;
+}
+
+export interface FeedbackDraft {
+  kind: FeedbackKind;
+  body: string;
+  comments: FeedbackComment[];
+  /** The channels enabled for the repo. */
+  channels: Channels;
+}
+
+export interface FeedbackRequest {
+  kind: FeedbackKind;
+  revision: number;
+  body: string;
+  comments: FeedbackComment[];
+  channels: Channels;
+  /** Use `channels` for this repo from now on. */
+  remember: boolean;
+}
+
+export interface FeedbackEntry {
+  id: number;
+  kind: FeedbackKind;
+  body: string;
+  comments: FeedbackComment[];
+  channels: Channels;
+  state: "pending" | "delivered" | "handled";
+  revision: number | null;
+  note: string | null;
+  created_at: number;
+  delivered_at: number | null;
+  handled_at: number | null;
+}
+
+export const feedbackDraft = (reviewId: number, number: number, kind: FeedbackKind) =>
+  invoke<FeedbackDraft>("feedback_draft", { reviewId, number, kind });
+/** The text that the copy channel would put on the clipboard. */
+export const feedbackPreview = (reviewId: number, request: FeedbackRequest) =>
+  invoke<string>("feedback_preview", { reviewId, request });
+/** Saves the feedback; `prompt` is the text to copy if that channel was chosen. */
+export const sendFeedback = (reviewId: number, request: FeedbackRequest) =>
+  invoke<{ id: number; prompt: string | null }>("send_feedback", { reviewId, request });
+/** Newest first. */
+export const feedbackHistory = (reviewId: number) =>
+  invoke<FeedbackEntry[]>("feedback_history", { reviewId });
 
 /** Agent links are untrusted: only web addresses can be opened. */
 export const isWebLink = (link: string) => /^https?:\/\//i.test(link);

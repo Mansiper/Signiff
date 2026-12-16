@@ -25,6 +25,7 @@ export const hunk = (id: string, annotation: Annotation | null = null): Hunk => 
   text: `-old ${id}\n+new ${id}\n`,
   annotation,
   viewed: false,
+  comment: null,
 });
 
 export const file = (path: string, hunks: Hunk[], extra: Partial<DiffFile> = {}): DiffFile => ({
@@ -56,5 +57,6 @@ export const review = (id: number, title: string, extra: Partial<Review> = {}): 
   revision: 1,
   significant: 0,
   viewed: 0,
+  feedback_events: 0,
   ...extra,
 });

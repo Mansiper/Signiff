@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod db;
 pub mod diff;
+pub mod feedback;
 pub mod git;
 pub mod notify;
 pub mod paths;

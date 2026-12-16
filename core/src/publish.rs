@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::diff::{self, DIFF_VERSION, FileDiff, Hunk};
+use crate::feedback;
 use crate::git::{self, Snapshot};
 use crate::repos::{self, RepoRef};
 use crate::source::SourceSpec;
@@ -29,6 +30,8 @@ pub struct NewReview {
     pub groups: Vec<NewGroup>,
     pub reading_order: Vec<ReadingStep>,
     pub merged_by_agent: bool,
+    /// Feedback of this review that the revision addresses.
+    pub feedback_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -197,6 +200,9 @@ fn save(
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let repo_id = repos::find_or_add(&tx, &repo)?;
         let (review_id, _) = upsert_review(&tx, repo_id, &source, review)?;
+        let mut warnings =
+            vec!["Pull request diffs are not supported yet: only the task was saved.".to_owned()];
+        warnings.extend(address_feedback(&tx, review_id, review, keep_order)?);
         tx.commit()?;
         return Ok(Published {
             review_id,
@@ -206,9 +212,7 @@ fn save(
                 total: 0,
                 unexplained_hunk_ids: Vec::new(),
             },
-            warnings: vec![
-                "Pull request diffs are not supported yet: only the task was saved.".into(),
-            ],
+            warnings,
         });
     }
 
@@ -216,7 +220,7 @@ fn save(
     let git = git::open(&path)?;
     let snapshot = source.diff_source()?.snapshot(&git)?;
     let files = diff::compute(&git, snapshot, sensitive_globs)?;
-    let warnings = check_against_diff(review, &files)?;
+    let mut warnings = check_against_diff(review, &files)?;
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let repo_id = repos::find_or_add(
@@ -280,6 +284,8 @@ fn save(
         )?;
     }
 
+    warnings.extend(address_feedback(&tx, review_id, review, keep_order)?);
+
     git::pin(&git, &format!("{review_id}/{number}"), snapshot)?;
     tx.commit()?;
 
@@ -298,6 +304,29 @@ fn save(
         },
         warnings,
     })
+}
+
+/// The agent answered: feedback it names is handled, and a review sent back has news. A
+/// revision the user loads themselves answers nothing.
+fn address_feedback(
+    conn: &Connection,
+    review_id: i64,
+    review: &NewReview,
+    by_user: bool,
+) -> Result<Vec<String>> {
+    if by_user {
+        return Ok(Vec::new());
+    }
+    conn.execute(
+        "UPDATE reviews SET state = 'unread' WHERE id = ?1 AND state = 'sent_back'",
+        [review_id],
+    )?;
+    let handled = feedback::handle(conn, Some(review_id), &review.feedback_ids, None)?;
+    Ok(handled
+        .unknown
+        .iter()
+        .map(|id| format!("`feedback_ids`: no feedback {id} for this review"))
+        .collect())
 }
 
 /// What can be rejected without looking at the diff.

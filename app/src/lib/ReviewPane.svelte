@@ -15,7 +15,9 @@
   import { m } from "./paraglide/messages.js";
   import { counts, progress, rowOf, rows, sections, treeCompare, type Kind } from "./display";
   import ActionBar from "./ActionBar.svelte";
+  import FeedbackHistory from "./FeedbackHistory.svelte";
   import HunkDiff from "./HunkDiff.svelte";
+  import SendBackDialog from "./SendBackDialog.svelte";
   import {
     getChanges,
     getRevision,
@@ -23,8 +25,10 @@
     loadRevision,
     newVersion,
     openLink,
+    setComment,
     setViewed,
     type DiffFile,
+    type FeedbackKind,
     type Hunk,
     type Review,
     type Revision,
@@ -48,6 +52,9 @@
   let expanded = $state<Record<string, boolean>>({});
   let split = $state(localStorage.getItem(SPLIT_KEY) === "true");
   let pane = $state<HTMLElement>();
+  /** Text of the inline comments being written; a key means that hunk is being edited. */
+  let drafts = $state<Record<string, string>>({});
+  let sendBack = $state<FeedbackKind>();
 
   // The component is recreated for every tab, so the initial value is enough.
   // svelte-ignore state_referenced_locally
@@ -68,6 +75,13 @@
   const diffRows = $derived(rows(list, revision?.groups ?? []));
   const count = $derived(counts(files, showWhitespace));
   const viewed = $derived(progress(files, showWhitespace));
+  const commentCount = $derived(
+    files.reduce((total, file) => total + file.hunks.filter((hunk) => hunk.comment).length, 0),
+  );
+  const sendable = $derived(
+    !!revision && !["merged", "reverted", "closed"].includes(review.state),
+  );
+  const isOld = $derived(!!revision && revision.number !== revision.revisions.at(-1)?.number);
   const compared = $derived(sections(compare?.files ?? [], [], "tree", showWhitespace, allKinds));
 
   const kinds: [Kind, () => string][] = [
@@ -173,6 +187,32 @@
     }
   }
 
+  async function saveComment(hunk: Hunk) {
+    const text = drafts[hunk.id].trim() || null;
+    try {
+      await setComment(review.id, revision!.number, hunk.id, text);
+      hunk.comment = text;
+      delete drafts[hunk.id];
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function removeComment(hunk: Hunk) {
+    try {
+      await setComment(review.id, revision!.number, hunk.id, null);
+      hunk.comment = null;
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** The feedback is saved: the comments in it are gone from the hunks. */
+  async function sent() {
+    await load(review.id, selected);
+    changed();
+  }
+
   function jump(hunkId: string | undefined, path: string) {
     const key = hunkId
       ? rowOf(diffRows, hunkId)
@@ -221,6 +261,21 @@
           <input type="checkbox" checked={hunk.viewed} onchange={() => toggleViewed(hunk)} />
           {m.viewed()}
         </label>
+        {#if hunk.id in drafts}
+          <textarea
+            rows="3"
+            aria-label={m.comment_label({ header: hunk.header })}
+            bind:value={drafts[hunk.id]}
+          ></textarea>
+          <button onclick={() => saveComment(hunk)}>{m.comment_save()}</button>
+          <button onclick={() => delete drafts[hunk.id]}>{m.cancel()}</button>
+        {:else if hunk.comment}
+          <p class="mine">{hunk.comment}</p>
+          <button onclick={() => (drafts[hunk.id] = hunk.comment ?? "")}>{m.comment_edit()}</button>
+          <button onclick={() => removeComment(hunk)}>{m.comment_remove()}</button>
+        {:else}
+          <button onclick={() => (drafts[hunk.id] = "")}>{m.comment_add()}</button>
+        {/if}
       </aside>
     {/if}
   </div>
@@ -327,6 +382,16 @@
         <input type="checkbox" bind:checked={showWhitespace} />
         {m.show_whitespace()}
       </label>
+      {#if sendable}
+        <button
+          class="send-back"
+          disabled={isOld}
+          title={isOld ? m.latest_revision_only() : undefined}
+          onclick={() => (sendBack = "comments")}
+        >
+          {commentCount ? m.send_back_count({ count: commentCount }) : m.send_back()}
+        </button>
+      {/if}
       <span class="switch">
         <button aria-pressed={!split} onclick={() => setSplit(false)}>{m.unified()}</button>
         <button aria-pressed={split} onclick={() => setSplit(true)}>{m.split()}</button>
@@ -437,12 +502,25 @@
     <p class="muted notice">{m.no_diff()}</p>
   {/if}
 
+  <FeedbackHistory {review} />
+
+  {#if sendBack && revision}
+    <SendBackDialog
+      {review}
+      revision={revision.number}
+      kind={sendBack}
+      onsent={sent}
+      onclose={() => (sendBack = undefined)}
+    />
+  {/if}
+
   <ActionBar
     {review}
     revision={revision?.number ?? 0}
-    old={!!revision && revision.number !== revision.revisions.at(-1)?.number}
+    old={isOld}
     onchanged={changed}
     onload={loadNewRevision}
+    onhandoff={() => (sendBack = "conflict")}
   />
 </article>
 
@@ -531,6 +609,11 @@
     color: inherit;
     font: inherit;
     cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
 
   button[aria-pressed="true"] {
@@ -651,6 +734,25 @@
 
   .why {
     opacity: 0.8;
+  }
+
+  .annotation textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    margin-bottom: 4px;
+    font: inherit;
+  }
+
+  .mine {
+    border-left: 2px solid #bf8700;
+    padding-left: 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .send-back {
+    margin-left: auto;
   }
 
   .label {

@@ -23,8 +23,10 @@
     old: boolean;
     onchanged: () => void;
     onload: () => void;
+    /** The user wants to hand the conflict to the agent. */
+    onhandoff?: () => void;
   }
-  let { review, revision, old, onchanged, onload }: Props = $props();
+  let { review, revision, old, onchanged, onload, onhandoff }: Props = $props();
 
   const labels: Record<ActionKind, () => string> = {
     merge: m.action_merge,
@@ -159,7 +161,7 @@
 
 {#if bar}
   {#if bar.conflict}
-    <ConflictView conflict={bar.conflict} />
+    <ConflictView conflict={bar.conflict} {onhandoff} handoffDisabled={busy || old} />
   {/if}
 
   {#if pending}

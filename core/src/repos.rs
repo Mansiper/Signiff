@@ -7,6 +7,7 @@ use git2::Repository;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::rewrite::MergeMethod;
+use crate::settings::Channels;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoRef {
@@ -103,6 +104,26 @@ pub fn merge_method(conn: &Connection, repo_id: i64) -> Result<MergeMethod> {
     )?;
     let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
     Ok(serde_json::from_value(settings["merge_method"].clone()).unwrap_or_default())
+}
+
+/// The channels of this repo, if the user chose them for it.
+pub fn feedback_channels(conn: &Connection, repo_id: i64) -> Result<Option<Channels>> {
+    let settings: String = conn.query_row(
+        "SELECT settings_json FROM repos WHERE id = ?1",
+        [repo_id],
+        |row| row.get(0),
+    )?;
+    let settings: serde_json::Value = serde_json::from_str(&settings).unwrap_or_default();
+    Ok(serde_json::from_value(settings["feedback_channels"].clone()).ok())
+}
+
+pub fn set_feedback_channels(conn: &Connection, repo_id: i64, channels: Channels) -> Result<()> {
+    conn.execute(
+        "UPDATE repos SET settings_json = json_set(settings_json, '$.feedback_channels', json(?2))
+         WHERE id = ?1",
+        params![repo_id, serde_json::to_string(&channels)?],
+    )?;
+    Ok(())
 }
 
 pub fn set_merge_method(conn: &Connection, repo_id: i64, method: MergeMethod) -> Result<()> {

@@ -1,4 +1,4 @@
-//! The five `signiff` tools. Feedback is a stub until M4.
+//! The five `signiff` tools.
 
 use std::path::{Path, PathBuf};
 
@@ -12,10 +12,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use signiff_core::db;
 use signiff_core::diff::{self, FileDiff};
+use signiff_core::feedback::{self, Handled, Item};
 use signiff_core::notify::{self, Delivery};
 use signiff_core::publish::{
     self, NewAnnotation, NewGroup, NewReview, Published, ReadingStep, UnknownHunks,
 };
+use signiff_core::repos::RepoRef;
+use signiff_core::reviews::{self, Status};
 use signiff_core::settings::{Settings, WhenAppClosed};
 use signiff_core::source::SourceSpec;
 
@@ -26,12 +29,11 @@ const PAGE_BYTES: usize = 60_000;
 
 const INSTRUCTIONS: &str = "\
 Signiff collects finished work for the user to review later.
-At the start of a task call `get_feedback` and address pending feedback first.
+At the start of a task call `get_feedback` and address pending feedback first, then call \
+`ack_feedback` for what you handled (or pass its ids as `feedback_ids` to `publish_review`).
 When a task is finished (including after a merge) call `get_diff`, annotate every hunk, \
 suggest a reading order from simple to complex, and call `publish_review`.";
 
-// Fields that the stubs do not read yet still define the schema the agent sees.
-#[allow(dead_code)]
 mod params {
     use super::*;
 
@@ -61,6 +63,9 @@ mod params {
         pub agent: Option<Agent>,
         #[serde(default)]
         pub merged_by_agent: bool,
+        /// Ids from `get_feedback` that this revision addresses: they become handled.
+        #[serde(default)]
+        pub feedback_ids: Vec<i64>,
     }
 
     #[derive(Deserialize, JsonSchema)]
@@ -75,18 +80,23 @@ mod params {
     #[derive(Deserialize, JsonSchema)]
     pub struct Agent {
         pub name: String,
+        // Part of the schema the agent sees; nothing reads it yet.
+        #[allow(dead_code)]
         pub session_id: Option<String>,
     }
 
     #[derive(Deserialize, JsonSchema)]
     pub struct GetFeedback {
+        /// Absolute path of a local clone, or `owner/name`.
         pub repo: String,
+        /// Only the feedback of this review.
         pub review_id: Option<i64>,
     }
 
     #[derive(Deserialize, JsonSchema)]
     pub struct AckFeedback {
         pub feedback_ids: Vec<i64>,
+        /// What was done about it.
         pub note: Option<String>,
     }
 
@@ -132,6 +142,7 @@ impl SigniffServer {
             groups: input.groups,
             reading_order: input.reading_order,
             merged_by_agent: input.merged_by_agent,
+            feedback_ids: input.feedback_ids,
         };
         let mut published = match save(&self.data_dir, &review) {
             Ok(published) => published,
@@ -156,23 +167,53 @@ impl SigniffServer {
         CallToolResult::structured(json!(published))
     }
 
-    #[tool(description = "Pending feedback from the user for a repo. Call at task start.")]
-    async fn get_feedback(&self, Parameters(_): Parameters<params::GetFeedback>) -> CallToolResult {
-        // Nothing can create feedback yet, so an empty list is the true answer.
-        CallToolResult::structured(json!({ "feedback": [] }))
+    #[tool(
+        description = "Pending feedback from the user for a repo; it is marked delivered. \
+                       Call at task start."
+    )]
+    async fn get_feedback(
+        &self,
+        Parameters(input): Parameters<params::GetFeedback>,
+    ) -> CallToolResult {
+        match pull(&self.data_dir, &input) {
+            Ok(items) => {
+                tell_app(&self.data_dir, items.iter().map(|item| item.review_id));
+                CallToolResult::structured(json!({ "feedback": items }))
+            }
+            Err(error) => failure("get_feedback_failed", &format!("{error:#}")),
+        }
     }
 
-    #[tool(description = "Mark feedback items as handled.")]
-    async fn ack_feedback(&self, Parameters(_): Parameters<params::AckFeedback>) -> CallToolResult {
-        not_implemented("ack_feedback", "There is no feedback to acknowledge.")
+    #[tool(description = "Mark feedback items as handled, with an optional note.")]
+    async fn ack_feedback(
+        &self,
+        Parameters(input): Parameters<params::AckFeedback>,
+    ) -> CallToolResult {
+        match ack(&self.data_dir, &input) {
+            Ok((handled, reviews)) => {
+                tell_app(&self.data_dir, reviews);
+                CallToolResult::structured(json!(handled))
+            }
+            Err(error) => failure("ack_feedback_failed", &format!("{error:#}")),
+        }
     }
 
-    #[tool(description = "State of a review: unread, reviewed, merged, sent back.")]
+    #[tool(
+        description = "State of a review: unread, in_review, reviewed, merged, reverted, \
+                          closed or sent_back, with the number of open feedback items."
+    )]
     async fn get_review_status(
         &self,
-        Parameters(_): Parameters<params::GetReviewStatus>,
+        Parameters(input): Parameters<params::GetReviewStatus>,
     ) -> CallToolResult {
-        not_implemented("get_review_status", "Continue without polling.")
+        match status(&self.data_dir, input.review_id) {
+            Ok(Some(status)) => CallToolResult::structured(json!(status)),
+            Ok(None) => failure(
+                "unknown_review",
+                &format!("There is no review {}.", input.review_id),
+            ),
+            Err(error) => failure("get_review_status_failed", &format!("{error:#}")),
+        }
     }
 }
 
@@ -238,13 +279,41 @@ fn announce(data_dir: &Path, review_id: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn failure(code: &str, message: &str) -> CallToolResult {
-    CallToolResult::structured_error(json!({ "error": code, "message": message }))
+fn pull(data_dir: &Path, input: &params::GetFeedback) -> anyhow::Result<Vec<Item>> {
+    let mut conn = db::open(data_dir)?;
+    feedback::pull(&mut conn, &RepoRef::parse(&input.repo)?, input.review_id)
 }
 
-fn not_implemented(tool: &str, instead: &str) -> CallToolResult {
-    failure(
-        "not_implemented",
-        &format!("`{tool}` is not available in this version of Signiff. {instead}"),
-    )
+/// The outcome, and the reviews of the items that changed.
+fn ack(data_dir: &Path, input: &params::AckFeedback) -> anyhow::Result<(Handled, Vec<i64>)> {
+    let conn = db::open(data_dir)?;
+    let handled = feedback::handle(&conn, None, &input.feedback_ids, input.note.as_deref())?;
+    let mut reviews = Vec::new();
+    for id in &handled.handled {
+        reviews.push(conn.query_row(
+            "SELECT review_id FROM feedback WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )?);
+    }
+    Ok((handled, reviews))
+}
+
+fn status(data_dir: &Path, review_id: i64) -> anyhow::Result<Option<Status>> {
+    reviews::status(&db::open(data_dir)?, review_id)
+}
+
+/// Lets a running app refresh its tabs. Never starts the app: nothing here is news to read.
+fn tell_app(data_dir: &Path, reviews: impl IntoIterator<Item = i64>) {
+    for review_id in reviews
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        // The state is saved either way; the app also reloads when it gets focus.
+        let _ = notify::send(data_dir, review_id);
+    }
+}
+
+fn failure(code: &str, message: &str) -> CallToolResult {
+    CallToolResult::structured_error(json!({ "error": code, "message": message }))
 }
