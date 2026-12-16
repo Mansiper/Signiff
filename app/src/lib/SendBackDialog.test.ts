@@ -9,7 +9,12 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: () => Promise.resolve(() => {}) }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 
-const both: Channels = { queue: true, copy_prompt: true };
+const both: Channels = {
+  queue: true,
+  copy_prompt: true,
+  pr_comment: false,
+  request_changes: false,
+};
 const comment = {
   hunk_id: "h1",
   path: "src/a.rs",
@@ -87,7 +92,12 @@ describe("send back dialog", () => {
   });
 
   it("offers only the enabled channels and does not copy for the queue alone", async () => {
-    const queue: Channels = { queue: true, copy_prompt: false };
+    const queue: Channels = {
+      queue: true,
+      copy_prompt: false,
+      pr_comment: false,
+      request_changes: false,
+    };
     tauri.invoke.mockImplementation((command: string) =>
       Promise.resolve(
         command === "feedback_draft"
@@ -174,5 +184,49 @@ describe("send back dialog", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("this review is merged");
     expect(onclose).not.toHaveBeenCalled();
+  });
+
+  it("offers a PR comment, and a review asking for changes with it, for a pull request", async () => {
+    tauri.invoke.mockImplementation((command: string) =>
+      Promise.resolve(
+        command === "feedback_draft"
+          ? draft({ channels: { ...both, queue: false, copy_prompt: false } })
+          : command === "feedback_preview"
+            ? "Comment preview"
+            : { id: 7, prompt: null },
+      ),
+    );
+    const onsent = vi.fn();
+    render(SendBackDialog, {
+      review: review(3, "Task", { source: { kind: "pr", number: 7 } }),
+      revision: 2,
+      kind: "comments",
+      onsent,
+      onclose: vi.fn(),
+    });
+
+    const send = await screen.findByRole("button", { name: "Send" });
+    expect((send as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("checkbox", { name: /Also request changes/ })).toBeNull();
+    await fireEvent.click(
+      await screen.findByRole("checkbox", {
+        name: /Comment on the pull request/,
+      }),
+    );
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /Also request changes/ }));
+    await fireEvent.click(send);
+
+    await vi.waitFor(() => expect(onsent).toHaveBeenCalled());
+    expect(sendCall()?.[1]).toMatchObject({
+      request: {
+        channels: { queue: false, pr_comment: true, request_changes: true },
+      },
+    });
+  });
+
+  it("does not offer the PR comment for anything else", async () => {
+    show(draft());
+    await screen.findByRole("checkbox", { name: /Queue/ });
+    expect(screen.queryByRole("checkbox", { name: /pull request/ })).toBeNull();
   });
 });

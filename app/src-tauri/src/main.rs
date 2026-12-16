@@ -54,6 +54,8 @@ fn main() {
             commands::get_changes,
             commands::action_bar,
             commands::run_action,
+            commands::pr_status,
+            commands::run_pr_action,
             commands::undo_action,
             commands::load_revision,
             commands::set_comment,

@@ -178,6 +178,17 @@ fn enabled(conn: &Connection, repo_id: i64, global: Channels) -> Result<Channels
     Ok(repos::feedback_channels(conn, repo_id)?.unwrap_or(global))
 }
 
+/// The PR channels belong to pull requests: always there for them (they are not chosen for
+/// the agent but for the PR), never for anything else.
+fn for_source(source: &SourceSpec, channels: Channels) -> Channels {
+    let pr = matches!(source, SourceSpec::Pr { .. });
+    Channels {
+        pr_comment: pr && channels.pr_comment,
+        request_changes: pr && channels.request_changes,
+        ..channels
+    }
+}
+
 /// A finished review has nothing left to send back, and only the latest revision is current.
 fn check_open(facts: &Facts, number: i64) -> Result<()> {
     if matches!(facts.state.as_str(), "merged" | "reverted" | "closed") {
@@ -203,7 +214,7 @@ pub fn draft(
 ) -> Result<Draft> {
     let facts = facts(conn, review_id, number)?;
     check_open(&facts, number)?;
-    let channels = enabled(conn, facts.repo_id, global)?;
+    let channels = for_source(&facts.source, enabled(conn, facts.repo_id, global)?);
     let (body, comments) = match kind {
         Kind::Comments => {
             let revision = view::revision(conn, review_id, Some(number), sensitive_globs)?
@@ -303,8 +314,17 @@ fn compose(
 
 /// What the dialog previews: the text the copy channel would put on the clipboard.
 pub fn preview(conn: &Connection, review_id: i64, request: &Request) -> Result<String> {
-    Ok(compose(conn, review_id, request, None)?.2)
+    let (facts, context, prompt) = compose(conn, review_id, request, None)?;
+    // What goes on the pull request is shorter than what the agent is handed.
+    Ok(if request.channels.pr_comment {
+        comment_text(request, &facts, &context)
+    } else {
+        prompt
+    })
 }
+
+/// Puts feedback on the pull request: the text, and whether it asks for changes.
+pub type PostComment<'a> = &'a dyn Fn(&str, bool) -> Result<()>;
 
 /// Saves the feedback and puts the review in `sent_back`.
 pub fn send(
@@ -313,17 +333,44 @@ pub fn send(
     request: &Request,
     global: Channels,
 ) -> Result<Sent> {
+    send_with(conn, review_id, request, global, None)
+}
+
+/// `send`, with a way to reach the pull request for the PR comment channel. The comment is
+/// posted before anything is saved: if the host refuses, nothing is sent.
+pub fn send_with(
+    conn: &mut Connection,
+    review_id: i64,
+    request: &Request,
+    global: Channels,
+    post: Option<PostComment>,
+) -> Result<Sent> {
     let (facts, context, _) = compose(conn, review_id, request, None)?;
-    let allowed = enabled(conn, facts.repo_id, global)?;
+    let mut allowed = enabled(conn, facts.repo_id, global)?;
+    if matches!(facts.source, SourceSpec::Pr { .. }) {
+        allowed.pr_comment = true;
+        allowed.request_changes = true;
+    }
     if !request.channels.any() {
         bail!("choose at least one channel");
     }
     if !request.channels.within(allowed) {
         bail!("that channel is not enabled");
     }
+    if request.channels.pr_comment && !matches!(facts.source, SourceSpec::Pr { .. }) {
+        bail!("only a GitHub pull request can get a comment");
+    }
     let body = request.body.trim();
     if request.kind == Kind::Comments && body.is_empty() && context.comments.is_empty() {
         bail!("write a comment first");
+    }
+
+    if request.channels.pr_comment {
+        let post = post.context("cannot reach GitHub from here")?;
+        post(
+            &comment_text(request, &facts, &context),
+            request.channels.request_changes,
+        )?;
     }
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -367,6 +414,40 @@ pub fn send(
         .copy_prompt
         .then(|| prompt(review_id, request, &facts, &context, Some(id)));
     Ok(Sent { id, prompt })
+}
+
+/// What goes on the pull request: for people as much as for the agent.
+fn comment_text(request: &Request, facts: &Facts, context: &Context) -> String {
+    let mut lines = vec![format!(
+        "**Review feedback** (revision {}, head {})",
+        request.revision,
+        short(&facts.head_sha)
+    )];
+    let body = request.body.trim();
+    if !body.is_empty() {
+        lines.extend([String::new(), body.to_owned()]);
+    }
+    for comment in &context.comments {
+        lines.push(String::new());
+        lines.push(format!("`{}` {}", comment.path, comment.header));
+        lines.extend(comment.text.lines().map(|line| format!("> {line}")));
+    }
+    if let Some(handoff) = &context.conflict_markers {
+        let files: Vec<_> = handoff
+            .conflict
+            .files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect();
+        lines.push(String::new());
+        lines.push(format!(
+            "The {} into {} stopped with conflicts in: {}.",
+            handoff.action,
+            handoff.target,
+            files.join(", ")
+        ));
+    }
+    lines.join("\n")
 }
 
 fn prompt(
@@ -658,6 +739,7 @@ mod tests {
                 Channels {
                     queue: true,
                     copy_prompt: false,
+                    ..Channels::default()
                 },
             );
             send(&mut self.conn, self.id, &request, Channels::default()).unwrap()
@@ -751,6 +833,7 @@ mod tests {
         let channels = Channels {
             queue: false,
             copy_prompt: true,
+            ..Channels::default()
         };
         let mut request = test.request(comments, channels);
         request.body = "Please look again.".into();
@@ -787,10 +870,12 @@ mod tests {
         let queue_only = Channels {
             queue: true,
             copy_prompt: false,
+            ..Channels::default()
         };
         let none = Channels {
             queue: false,
             copy_prompt: false,
+            ..Channels::default()
         };
 
         let disabled = test.request(comments.clone(), Channels::default());
@@ -810,6 +895,7 @@ mod tests {
         let queue_only = Channels {
             queue: true,
             copy_prompt: false,
+            ..Channels::default()
         };
         let mut request = test.request(comments, queue_only);
         request.remember = true;

@@ -3,7 +3,11 @@
   import ConflictView from "./ConflictView.svelte";
   import {
     actionBar,
+    isWebLink,
+    openLink,
+    prStatus,
     runAction,
+    runPrAction,
     undoAction,
     type Action,
     type ActionBarState,
@@ -12,6 +16,10 @@
     type HistoryEntry,
     type MergeMethod,
     type Outcome,
+    type PrAction,
+    type PrActionKind,
+    type PrOutcome,
+    type PrStatus,
     type Review,
   } from "./reviews";
 
@@ -37,6 +45,10 @@
     discard: m.action_discard,
     mark_reviewed: m.action_mark_reviewed,
     close: m.action_close,
+    pr_merge: m.action_pr_merge,
+    pr_update_branch: m.action_pr_update_branch,
+    pr_close: m.action_pr_close,
+    pr_revert_pr: m.action_pr_revert_pr,
   };
   const methods: Record<MergeMethod, () => string> = {
     merge: m.method_merge,
@@ -50,12 +62,24 @@
     failed: m.result_failed,
     pending: m.result_pending,
   };
+  const prStates: Record<PrStatus["pr"]["state"], () => string> = {
+    open: m.pr_open,
+    closed: m.pr_closed,
+    merged: m.pr_merged,
+  };
+  const cis: Record<PrStatus["ci"], () => string> = {
+    none: m.ci_none,
+    pending: m.ci_pending,
+    failing: m.ci_failing,
+    passing: m.ci_passing,
+  };
   const stateOnly: ActionKind[] = ["mark_reviewed", "close"];
   const confirmed: ActionKind[] = ["merge", "rebase", "delete_branch", "revert", "discard"];
 
   /** What is waiting for the user's answer. */
   type Pending =
     | { type: "confirm"; kind: ActionKind }
+    | { type: "pr"; kind: PrActionKind }
     | { type: "undo"; entry: HistoryEntry }
     | { type: "dirty"; trees: DirtyTree[]; retry: () => void };
 
@@ -67,8 +91,13 @@
   let method = $state<MergeMethod>("merge");
   let remember = $state(false);
   let removeWorktree = $state(false);
+  let pr = $state<PrStatus>();
+  let prError = $state("");
+  /** How a merged pull request is reverted: a commit here, or a pull request on GitHub. */
+  let revertMode = $state<"local" | "pr">("local");
 
   const id = $derived(review.id);
+  const isPr = $derived(review.source.kind === "pr");
   const version = $derived(`${review.state}:${review.revision}:${review.updated_at}`);
   $effect(() => {
     void version;
@@ -81,6 +110,81 @@
     } catch (e) {
       error = String(e);
     }
+    if (review.source.kind === "pr") {
+      try {
+        pr = await prStatus(reviewId);
+        prError = "";
+      } catch (e) {
+        pr = undefined;
+        prError = String(e);
+      }
+    }
+  }
+
+  /** The buttons of the pull request itself, which GitHub carries out. */
+  const prKinds = $derived.by((): PrActionKind[] => {
+    if (!pr) return [];
+    if (pr.pr.state !== "open") return [];
+    const kinds: PrActionKind[] = ["pr_merge"];
+    if (pr.pr.mergeable_state === "behind") kinds.push("pr_update_branch");
+    kinds.push("pr_close");
+    return kinds;
+  });
+  const merged = $derived(pr?.pr.state === "merged");
+
+  function choosePr(kind: PrActionKind) {
+    notice = undefined;
+    error = "";
+    method = bar?.merge_method ?? "merge";
+    remember = false;
+    pending = { type: "pr", kind };
+  }
+
+  function buildPr(kind: PrActionKind): PrAction {
+    switch (kind) {
+      case "pr_merge":
+        return { kind: "merge", method, remember };
+      case "pr_update_branch":
+        return { kind: "update_branch" };
+      case "pr_close":
+        return { kind: "close" };
+      default:
+        return { kind: "revert_pr" };
+    }
+  }
+
+  async function performPr(kind: PrActionKind) {
+    const action = buildPr(kind);
+    pending = undefined;
+    notice = undefined;
+    error = "";
+    busy = true;
+    try {
+      const result: PrOutcome = await runPrAction(review.id, {
+        action,
+        revision,
+        target: pr?.pr.base_ref ?? null,
+      });
+      if (result.outcome === "moved") notice = "moved";
+      else if (result.outcome === "blocked") error = result.reason;
+      else {
+        revertUrl = result.url ?? "";
+        onchanged();
+      }
+    } catch (e) {
+      error = String(e);
+      onchanged();
+    }
+    await refresh(review.id);
+    busy = false;
+  }
+
+  /** The pull request a revert opened. */
+  let revertUrl = $state("");
+
+  function revert() {
+    if (revertMode === "pr") choosePr("pr_revert_pr");
+    else choose("revert");
   }
 
   function choose(kind: ActionKind) {
@@ -107,7 +211,7 @@
   const build = (kind: ActionKind): Action =>
     kind === "merge"
       ? { kind, method, remember, remove_worktree: removeWorktree }
-      : { kind };
+      : ({ kind } as Action);
 
   function undo(entry: HistoryEntry, stash: boolean) {
     perform(
@@ -137,6 +241,20 @@
     }
     await refresh(review.id);
     busy = false;
+  }
+
+  function prQuestion(kind: PrActionKind): string {
+    const names = { number: String(pr?.pr.number ?? ""), base: pr?.pr.base_ref ?? "" };
+    switch (kind) {
+      case "pr_merge":
+        return m.confirm_pr_merge({ ...names, method: methods[method]() });
+      case "pr_update_branch":
+        return m.confirm_pr_update_branch(names);
+      case "pr_close":
+        return m.confirm_pr_close(names);
+      default:
+        return m.confirm_pr_revert(names);
+    }
   }
 
   function question(kind: ActionKind): string {
@@ -190,6 +308,24 @@
           <button onclick={() => run(kind, false)}>{m.confirm()}</button>
           <button onclick={() => (pending = undefined)}>{m.cancel()}</button>
         </p>
+      {:else if pending.type === "pr"}
+        {@const kind = pending.kind}
+        <p id="question">{prQuestion(kind)}</p>
+        {#if kind === "pr_merge"}
+          <label>
+            {m.method()}
+            <select bind:value={method}>
+              {#each Object.entries(methods) as [value, label] (value)}
+                <option {value}>{label()}</option>
+              {/each}
+            </select>
+          </label>
+          <label><input type="checkbox" bind:checked={remember} /> {m.remember_method()}</label>
+        {/if}
+        <p>
+          <button onclick={() => performPr(kind)}>{m.confirm()}</button>
+          <button onclick={() => (pending = undefined)}>{m.cancel()}</button>
+        </p>
       {:else if pending.type === "undo"}
         {@const entry = pending.entry}
         <p id="question">
@@ -240,8 +376,60 @@
     <p class="notice error" role="alert">{error}</p>
   {/if}
 
+  {#if revertUrl}
+    <p class="notice" role="status">
+      {m.revert_pr_opened()}
+      {#if isWebLink(revertUrl)}
+        <button onclick={() => openLink(revertUrl)}>{revertUrl}</button>
+      {:else}
+        {revertUrl}
+      {/if}
+    </p>
+  {/if}
+  {#if isPr}
+    <p class="notice pr" aria-label={m.pr_status()}>
+      {#if pr}
+        <span>{m.pr_state({ number: String(pr.pr.number), state: prStates[pr.pr.state]() })}</span>
+        · <span>{m.pr_ci({ ci: cis[pr.ci]() })}</span>
+        {#if pr.protection.protected}
+          · <span>{m.pr_protected({ base: pr.pr.base_ref })}</span>
+        {/if}
+        {#if pr.pr.state === "open" && !pr.merge.allowed && pr.merge.reason}
+          · <span class="blocked" role="status">{m.pr_merge_blocked({ reason: pr.merge.reason })}</span>
+        {/if}
+      {:else if prError}
+        <span class="error" role="alert">{m.pr_unavailable({ error: prError })}</span>
+      {:else}
+        {m.pr_loading()}
+      {/if}
+    </p>
+  {/if}
+
   <footer aria-label={m.actions()}>
-    {#each bar.actions as kind (kind)}
+    {#each prKinds as kind (kind)}
+      {@const blocked = kind === "pr_merge" && !pr?.merge.allowed}
+      <button
+        disabled={busy || old || blocked}
+        title={old ? m.latest_revision_only() : blocked ? (pr?.merge.reason ?? undefined) : undefined}
+        onclick={() => choosePr(kind)}
+      >
+        {labels[kind]()}
+      </button>
+    {/each}
+    {#if merged || (isPr && bar.actions.includes("revert"))}
+      <select aria-label={m.revert_how()} bind:value={revertMode} disabled={busy}>
+        <option value="local">{m.revert_local()}</option>
+        <option value="pr">{m.revert_as_pr()}</option>
+      </select>
+      <button
+        disabled={busy || old || !(revertMode === "local" ? bar.actions.includes("revert") : merged)}
+        title={old ? m.latest_revision_only() : undefined}
+        onclick={revert}
+      >
+        {m.action_revert_pr_merge()}
+      </button>
+    {/if}
+    {#each bar.actions.filter((kind) => !(isPr && (kind === "revert" || kind === "close"))) as kind (kind)}
       <button
         disabled={busy || (old && !stateOnly.includes(kind))}
         title={old && !stateOnly.includes(kind) ? m.latest_revision_only() : undefined}
@@ -340,5 +528,13 @@
 
   .error {
     color: #d1242f;
+  }
+
+  .pr {
+    font-size: 13px;
+  }
+
+  .blocked {
+    color: #9a6700;
   }
 </style>

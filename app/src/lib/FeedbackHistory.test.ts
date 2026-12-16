@@ -14,7 +14,7 @@ const entry = (id: number, extra: Partial<FeedbackEntry> = {}): FeedbackEntry =>
   kind: "comments",
   body: "Please add a test",
   comments: [{ hunk_id: "h", path: "src/a.rs", header: "@@ -1 +1 @@", text: "Why a retry?" }],
-  channels: { queue: true, copy_prompt: false },
+  channels: { queue: true, copy_prompt: false, pr_comment: false, request_changes: false },
   state: "pending",
   revision: 2,
   note: null,

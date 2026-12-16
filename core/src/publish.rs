@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::diff::{self, DIFF_VERSION, FileDiff, Hunk};
 use crate::feedback;
 use crate::git::{self, Snapshot};
+use crate::pr;
 use crate::repos::{self, RepoRef};
 use crate::source::SourceSpec;
 
@@ -94,7 +95,6 @@ pub struct Coverage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Published {
     pub review_id: i64,
-    /// 0 when no diff was computed (pull requests, for now).
     pub revision: i64,
     pub coverage: Coverage,
     pub warnings: Vec<String>,
@@ -195,32 +195,14 @@ fn save(
         other => other.clone(),
     };
 
-    // Pull requests come with GitHub support: the task is kept so that nothing is lost.
-    if matches!(source, SourceSpec::Pr { .. }) {
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let repo_id = repos::find_or_add(&tx, &repo)?;
-        let (review_id, _) = upsert_review(&tx, repo_id, &source, review)?;
-        let mut warnings =
-            vec!["Pull request diffs are not supported yet: only the task was saved.".to_owned()];
-        warnings.extend(address_feedback(&tx, review_id, review, keep_order)?);
-        tx.commit()?;
-        return Ok(Published {
-            review_id,
-            revision: 0,
-            coverage: Coverage {
-                annotated: 0,
-                total: 0,
-                unexplained_hunk_ids: Vec::new(),
-            },
-            warnings,
-        });
-    }
-
     let path = repos::local_path(conn, &repo)?;
     let git = git::open(&path)?;
     let snapshot = source.diff_source()?.snapshot(&git)?;
     let files = diff::compute(&git, snapshot, sensitive_globs)?;
     let mut warnings = check_against_diff(review, &files)?;
+    // A pull request that is merged is reviewed as what the merge brought in.
+    let merged_by_agent = review.merged_by_agent
+        || matches!(source, SourceSpec::Pr { number } if pr::is_merged(&git, number));
 
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let repo_id = repos::find_or_add(
@@ -239,7 +221,7 @@ fn save(
             number,
             snapshot.base.to_string(),
             snapshot.head.to_string(),
-            review.merged_by_agent,
+            merged_by_agent,
             now()?,
             DIFF_VERSION,
         ],
@@ -962,16 +944,18 @@ mod tests {
     }
 
     #[test]
-    fn a_pull_request_keeps_only_the_task() {
+    fn a_pull_request_that_was_not_fetched_is_not_published() {
         let mut setup = setup();
         let mut review = setup.review(Vec::new());
-        review.repo = "owner/name".into();
+        review.repo = setup.repo.path().to_string_lossy().into_owned();
         review.source = SourceSpec::Pr { number: 4 };
 
-        let published = setup.publish(&review).unwrap();
+        let error = setup.publish(&review).unwrap_err();
 
-        assert_eq!(published.revision, 0);
-        assert_eq!(published.warnings.len(), 1);
+        assert!(
+            error.to_string().contains("has not been fetched"),
+            "{error:#}"
+        );
         drop(setup.data);
     }
 }

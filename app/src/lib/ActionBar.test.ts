@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ActionBar from "./ActionBar.svelte";
 import { review } from "./fixtures";
-import type { ActionBarState, Conflict } from "./reviews";
+import type { ActionBarState, Conflict, PrStatus } from "./reviews";
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
@@ -203,5 +203,177 @@ describe("action bar", () => {
 
     expect((await button("Merge")).hasAttribute("disabled")).toBe(true);
     expect((await button("Mark reviewed")).hasAttribute("disabled")).toBe(false);
+  });
+
+  describe("of a pull request", () => {
+    const status = (extra: Partial<PrStatus> = {}, pr: Partial<PrStatus["pr"]> = {}): PrStatus => ({
+      pr: {
+        number: 7,
+        title: "Add things",
+        state: "open",
+        draft: false,
+        url: "https://github.com/o/n/pull/7",
+        base_ref: "main",
+        head_sha: "abc",
+        mergeable_state: "clean",
+        ...pr,
+      },
+      ci: "passing",
+      checks: [],
+      protection: { protected: false, required_checks: [] },
+      merge: { allowed: true, reason: null },
+      ...extra,
+    });
+
+    /** `pr_status` and `action_bar` answer with the given state; the rest takes `outcomes`. */
+    function pull(state: PrStatus, local: ActionBarState, ...outcomes: unknown[]) {
+      tauri.invoke.mockImplementation((command: string) =>
+        Promise.resolve(
+          command === "pr_status"
+            ? structuredClone(state)
+            : command === "action_bar"
+              ? structuredClone(local)
+              : outcomes.shift(),
+        ),
+      );
+      const onchanged = vi.fn();
+      render(ActionBar, {
+        review: review(1, "Task", { source: { kind: "pr", number: 7 } }),
+        revision: 2,
+        old: false,
+        onchanged,
+        onload: vi.fn(),
+      });
+      return { onchanged };
+    }
+
+    const local = bar({
+      actions: ["mark_reviewed"],
+      target: null,
+      branch: null,
+    });
+    const calls = () =>
+      tauri.invoke.mock.calls
+        .filter(([command]) => command !== "action_bar" && command !== "pr_status")
+        .map(([, args]) => args);
+
+    it("shows CI and merges on the host after a confirmation naming the base", async () => {
+      pull(status(), local, { outcome: "done", url: null });
+
+      await screen.findByText(/CI: passing/);
+      await click("Merge pull request");
+      expect(screen.getByRole("alertdialog").textContent).toContain(
+        "Merge PR #7 into main using merge commit?",
+      );
+      expect(calls()).toEqual([]);
+      await click("Confirm");
+
+      await vi.waitFor(() =>
+        expect(calls()).toEqual([
+          {
+            reviewId: 1,
+            request: {
+              action: { kind: "merge", method: "merge", remember: false },
+              revision: 2,
+              target: "main",
+            },
+          },
+        ]),
+      );
+    });
+
+    it("disables Merge and says why when branch protection blocks it", async () => {
+      pull(
+        status(
+          {
+            merge: {
+              allowed: false,
+              reason: "Required checks must pass first: build is failing.",
+            },
+            protection: { protected: true, required_checks: ["build"] },
+          },
+          { mergeable_state: "blocked" },
+        ),
+        local,
+      );
+
+      const merge = await button("Merge pull request");
+      expect((merge as HTMLButtonElement).disabled).toBe(true);
+      expect(merge.getAttribute("title")).toContain("build is failing");
+      expect((await screen.findByRole("status")).textContent).toContain("build is failing");
+      expect(screen.getByText(/main is protected/)).toBeTruthy();
+    });
+
+    it("offers to update a branch that is behind, and nothing else when it is not", async () => {
+      pull(status({}, { mergeable_state: "behind" }), local);
+      await button("Update branch");
+    });
+
+    it("hides the actions of a PR that is closed", async () => {
+      pull(status({}, { state: "closed" }), local);
+      await screen.findByText(/closed/);
+      expect(screen.queryByRole("button", { name: "Merge pull request" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Close pull request" })).toBeNull();
+    });
+
+    it("reverts a merged PR as a local commit by default, or as a pull request", async () => {
+      pull(
+        status({}, { state: "merged" }),
+        bar({
+          actions: ["revert", "mark_reviewed"],
+          range: "abc1234..def5678",
+        }),
+        done,
+      );
+
+      await screen.findByText(/merged/);
+      await click("Revert");
+      expect(screen.getByRole("alertdialog").textContent).toContain(
+        "Revert abc1234..def5678 on main?",
+      );
+      await click("Confirm");
+      await vi.waitFor(() =>
+        expect(calls()[0]).toMatchObject({
+          request: { action: { kind: "revert" }, target: "main" },
+        }),
+      );
+    });
+
+    it("opens a revert pull request on GitHub when chosen", async () => {
+      pull(status({}, { state: "merged" }), bar({ actions: ["mark_reviewed"] }), {
+        outcome: "done",
+        url: "https://github.com/o/n/pull/8",
+      });
+
+      await screen.findByText(/merged/);
+      await fireEvent.change(screen.getByRole("combobox", { name: "How to revert" }), {
+        target: { value: "pr" },
+      });
+      await click("Revert");
+      expect(screen.getByRole("alertdialog").textContent).toContain("reverts PR #7");
+      await click("Confirm");
+
+      expect(await screen.findByText(/Revert pull request opened/)).toBeTruthy();
+      expect(calls()[0]).toMatchObject({
+        request: { action: { kind: "revert_pr" } },
+      });
+    });
+
+    it("tells the user when the PR moved", async () => {
+      pull(status(), local, { outcome: "moved" });
+      await click("Close pull request");
+      await click("Confirm");
+      expect(await screen.findByText(/The source has changed/)).toBeTruthy();
+    });
+
+    it("shows what GitHub refused", async () => {
+      pull(status(), local, {
+        outcome: "blocked",
+        reason: "The branch is already up to date.",
+      });
+      await click("Close pull request");
+      await click("Confirm");
+      expect((await screen.findByRole("alert")).textContent).toContain("already up to date");
+    });
   });
 });

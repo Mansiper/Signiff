@@ -95,6 +95,19 @@ pub fn find_or_add(conn: &Connection, repo: &RepoRef) -> Result<i64> {
     Ok(id)
 }
 
+/// Registers `path` as the clone of `owner/name`, filling in a repo that was only named.
+pub fn set_clone(conn: &Connection, name: &str, path: &Path) -> Result<()> {
+    let path = normalize_path(&path.to_string_lossy());
+    let named = conn.execute(
+        "UPDATE repos SET local_path = ?2 WHERE remote = ?1 AND local_path IS NULL",
+        params![name, path],
+    )?;
+    if named == 0 {
+        find_or_add(conn, &RepoRef::LocalPath(path))?;
+    }
+    Ok(())
+}
+
 /// How the user wants branches of this repo merged.
 pub fn merge_method(conn: &Connection, repo_id: i64) -> Result<MergeMethod> {
     let settings: String = conn.query_row(
@@ -135,7 +148,7 @@ pub fn set_merge_method(conn: &Connection, repo_id: i64, method: MergeMethod) ->
     Ok(())
 }
 
-fn origin_name(path: &Path) -> Option<String> {
+pub(crate) fn origin_name(path: &Path) -> Option<String> {
     let repo = Repository::open(path).ok()?;
     let origin = repo.find_remote("origin").ok()?;
     remote_name(origin.url().ok()?)
