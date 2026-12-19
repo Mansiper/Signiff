@@ -349,6 +349,16 @@ pub fn clock() -> Result<u64> {
     Ok(u64::try_from(now_millis()?)?)
 }
 
+/// Whether `file` already holds the Signiff block (the wizard shows what is done).
+pub fn has_block(file: &Path) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|text| matches!(find_block(&text), Ok(Some(_))))
+}
+
+/// Whether `signiff-mcp` has ever started with this data directory.
+pub fn mcp_ever_seen(data_dir: &Path) -> bool {
+    data_dir.join(SEEN_FILE).is_file()
+}
+
 /// Whether `signiff-mcp` has started since `since` (from `clock`).
 pub fn mcp_seen_since(data_dir: &Path, since: u64) -> bool {
     std::fs::read_to_string(data_dir.join(SEEN_FILE))
@@ -362,6 +372,20 @@ mod tests {
     use super::*;
 
     const SNIPPET: &str = "## Review\ncall publish_review";
+
+    #[test]
+    fn knows_a_file_that_has_the_block() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("CLAUDE.md");
+        assert!(!has_block(&file));
+        std::fs::write(&file, "# Mine\n").unwrap();
+        assert!(!has_block(&file));
+        std::fs::write(&file, with_block("# Mine\n", SNIPPET).unwrap()).unwrap();
+        assert!(has_block(&file));
+        assert!(!mcp_ever_seen(dir.path()));
+        mark_mcp_seen(dir.path()).unwrap();
+        assert!(mcp_ever_seen(dir.path()));
+    }
 
     #[test]
     fn an_appimage_leaves_a_copy_and_its_own_path() {

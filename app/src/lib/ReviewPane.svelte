@@ -702,7 +702,7 @@
   }
 
   button.url {
-    color: #0969da;
+    color: var(--link);
     text-decoration: underline;
   }
 
@@ -870,7 +870,7 @@
   }
 
   .warning-text {
-    color: #cf222e;
+    color: var(--warn);
   }
 
   .verified {
@@ -878,8 +878,8 @@
   }
 
   .collapsed.warning {
-    border-color: #cf222e;
-    color: #cf222e;
+    border-color: var(--warn);
+    color: var(--warn);
   }
 
   .collapsed {

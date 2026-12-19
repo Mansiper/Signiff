@@ -185,6 +185,8 @@ pub struct AgentInfo {
     mcp: McpSetup,
     /// The global instruction file, if the agent has one.
     global_file: Option<PathBuf>,
+    /// The global file already holds the Signiff block.
+    snippet_installed: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -192,24 +194,37 @@ pub struct Onboarding {
     agents: Vec<AgentInfo>,
     snippet: String,
     github: bool,
+    /// An agent has started `signiff-mcp` before.
+    mcp_seen: bool,
+    /// Registered clones, as (`owner/name`, path).
+    clones: Vec<(String, String)>,
 }
 
 #[tauri::command(async)]
 pub fn onboarding() -> Result<Onboarding, String> {
-    with_db(|_, _| {
+    with_db(|conn, dir| {
         let binary = onboarding::mcp_binary()?;
         let home = dirs_home()?;
         Ok(Onboarding {
             agents: onboarding::AGENTS
                 .into_iter()
-                .map(|agent| AgentInfo {
-                    agent,
-                    mcp: agent.mcp_setup(&binary),
-                    global_file: onboarding::instruction_path(agent, &Target::Global, &home).ok(),
+                .map(|agent| {
+                    let global_file =
+                        onboarding::instruction_path(agent, &Target::Global, &home).ok();
+                    AgentInfo {
+                        agent,
+                        mcp: agent.mcp_setup(&binary),
+                        snippet_installed: global_file
+                            .as_deref()
+                            .is_some_and(onboarding::has_block),
+                        global_file,
+                    }
                 })
                 .collect(),
             snippet: onboarding::default_snippet(),
             github: github::token().is_ok(),
+            mcp_seen: onboarding::mcp_ever_seen(&dir),
+            clones: repos::clones(conn)?,
         })
     })
 }
@@ -257,4 +272,22 @@ pub fn register_clone(name: String, path: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn search_reviews(query: String) -> Result<Vec<i64>, String> {
     with_db(|conn, _| reviews::search(conn, &query))
+}
+
+/// Things that went wrong while starting, for the warning icon (nothing opens a console).
+#[derive(Default)]
+pub struct Problems(pub std::sync::Mutex<Vec<String>>);
+
+impl Problems {
+    pub fn add(app: &tauri::AppHandle, text: String) {
+        use tauri::Manager;
+        if let Ok(mut all) = app.state::<Problems>().0.lock() {
+            all.push(text);
+        }
+    }
+}
+
+#[tauri::command]
+pub fn app_problems(problems: tauri::State<Problems>) -> Vec<String> {
+    problems.0.lock().map(|all| all.clone()).unwrap_or_default()
 }

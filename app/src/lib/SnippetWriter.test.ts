@@ -18,7 +18,7 @@ const plan = {
     { kind: "added", text: "<!-- signiff:end -->" },
   ],
 };
-const agents = [{ agent: "codex" as const, global_file: null }];
+const agents = [{ agent: "codex" as const, global_file: null, snippet_installed: false }];
 const calls = (command: string) => tauri.invoke.mock.calls.filter(([c]) => c === command);
 
 describe("snippet writer", () => {
@@ -51,6 +51,15 @@ describe("snippet writer", () => {
       after: plan.after,
     });
     expect(await screen.findByText("Written to /repo/AGENTS.md.")).toBeTruthy();
+  });
+
+  it("confirms a removal with a button that says so", async () => {
+    render(SnippetWriter, { agents, snippet: "snippet", projectOnly: true });
+    await fireEvent.input(screen.getByRole("textbox", { name: "Path of the project" }), {
+      target: { value: "/repo" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Show removal" }));
+    expect(await screen.findByRole("button", { name: "Remove from /repo/AGENTS.md" })).toBeTruthy();
   });
 
   it("drops a diff when the text changes, so only what was shown is written", async () => {

@@ -14,7 +14,7 @@
   import Wizard from "./lib/Wizard.svelte";
   import { watchForSmokeTest } from "./lib/smoke";
   import { sortReviews, type SortKey } from "./lib/display";
-  import { getSettings, searchReviews, type Settings as UserSettings } from "./lib/settings";
+  import { appProblems, getSettings, searchReviews, type Settings as UserSettings } from "./lib/settings";
 
   let reviews = $state<Review[]>([]);
   let selectedId = $state<number>();
@@ -121,7 +121,15 @@
     if (event.key === "t") nextTab();
   }
 
+  $effect(() => {
+    document.documentElement.dataset.theme = settings?.theme ?? "system";
+  });
+
+  let problems = $state<string[]>([]);
+  let showProblems = $state(false);
+
   onMount(() => {
+    appProblems().then((list) => (problems = list ?? []), () => {});
     watchForSmokeTest().catch(() => {});
     getSettings().then(
       (loaded) => {
@@ -210,10 +218,24 @@
         {m.archive({ count: archived })}
       </button>
     {/if}
+    {#if problems.length}
+      <button
+        class="plain"
+        aria-label={m.problems_icon()}
+        title={m.problems_icon()}
+        onclick={() => (showProblems = !showProblems)}>⚠</button>
+    {/if}
     {#if settings}
       <button class="plain" onclick={() => (screen = "settings")}>{m.settings()}</button>
     {/if}
   </div>
+  {#if showProblems}
+    <section class="problems" role="alert">
+      <strong>{m.problems_title()}</strong>
+      {#each problems as problem}<p>{problem}</p>{/each}
+      <button class="plain" onclick={() => (showProblems = false)}>{m.problems_close()}</button>
+    </section>
+  {/if}
 
   {#if view === "list" && shown.length}
     <table class="list">
@@ -303,7 +325,58 @@
   :global(body) {
     margin: 0;
     font: 14px/1.4 system-ui, sans-serif;
+  }
+
+  /* Themes: `data-theme` is set on <html> from the settings; the diff colours follow them. */
+  :global(:root) {
     color-scheme: light dark;
+    --link: #0969da;
+    --danger: #d1242f;
+    --warn: #9a6700;
+    --accent: #3a72b0;
+    --on-accent: #fff;
+    --add-mark: rgba(51, 153, 51, 0.55);
+    --del-mark: rgba(204, 51, 51, 0.55);
+    --add-line: rgba(51, 153, 51, 0.1);
+    --add-word: rgba(51, 153, 51, 0.25);
+    --del-line: rgba(204, 51, 51, 0.1);
+    --del-word: rgba(204, 51, 51, 0.25);
+  }
+  :global(:root[data-theme="light"]) {
+    color-scheme: light;
+  }
+  :global(:root[data-theme="dark"]) {
+    color-scheme: dark;
+    --link: #58a6ff;
+    --danger: #ff7b72;
+    --warn: #d4a72c;
+    --accent: #2f5f9e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root[data-theme="system"]) {
+      --link: #58a6ff;
+      --danger: #ff7b72;
+      --warn: #d4a72c;
+      --accent: #2f5f9e;
+    }
+  }
+  :global(:root[data-theme="high_contrast"]) {
+    color-scheme: dark;
+    --link: #71b7ff;
+    --danger: #ff9492;
+    --warn: #f2cc60;
+    --accent: #71b7ff;
+    --on-accent: #000;
+    --add-mark: rgba(51, 153, 51, 0.9);
+    --del-mark: rgba(204, 51, 51, 0.9);
+    --add-line: rgba(51, 153, 51, 0.25);
+    --add-word: rgba(51, 153, 51, 0.55);
+    --del-line: rgba(204, 51, 51, 0.25);
+    --del-word: rgba(204, 51, 51, 0.55);
+  }
+  :global(:root[data-theme="high_contrast"] body) {
+    background: #000;
+    color: #fff;
   }
 
   main {
@@ -433,6 +506,15 @@
   }
 
   .error {
-    color: #d1242f;
+    color: var(--danger);
+  }
+  .problems {
+    margin: 4px 0;
+    padding: 6px 10px;
+    border: 1px solid var(--danger);
+  }
+  .problems p {
+    margin: 4px 0;
+    white-space: pre-wrap;
   }
 </style>
