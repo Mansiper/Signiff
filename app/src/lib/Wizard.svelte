@@ -263,7 +263,7 @@
   pre {
     margin: 0;
     padding: 6px;
-    border: 1px solid #8886;
+    border: 1px solid var(--border-strong);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font: 12px/1.4 ui-monospace, monospace;
@@ -281,16 +281,16 @@
   /* Bigger buttons, so that the next step is easy to find. */
   button {
     padding: 8px 18px;
-    border: 1px solid #8888;
-    border-radius: 6px;
-    background: #8881;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--surface);
     color: inherit;
     font: inherit;
     font-weight: 600;
     cursor: pointer;
   }
   button:hover:not(:disabled) {
-    background: #8883;
+    background: var(--hover);
   }
   button:disabled {
     opacity: 0.5;
@@ -322,6 +322,6 @@
     margin: 0;
   }
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 </style>

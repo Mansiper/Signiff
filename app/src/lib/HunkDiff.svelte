@@ -3,6 +3,7 @@
   import { EditorState } from "@codemirror/state";
   import { EditorView, lineNumbers } from "@codemirror/view";
   import { sides } from "./display";
+  import { codeFont, fontStack, lineHeight } from "./codefont.svelte";
   import type { Hunk } from "./reviews";
 
   interface Props {
@@ -12,22 +13,28 @@
   let { hunk, split }: Props = $props();
 
   /** Also the height of the empty last line that is cut off. */
-  const LINE = 18;
+  const LINE = $derived(lineHeight());
 
-  const theme = EditorView.theme({
-    "&": { fontSize: "12px" },
+  const makeTheme = (line: number, size: number, family: string, ligatures: boolean) =>
+    EditorView.theme({
+    "&": { fontSize: `${size}px` },
     ".cm-content": { padding: "0" },
-    ".cm-scroller": { lineHeight: `${LINE}px` },
+    ".cm-scroller": {
+      lineHeight: `${line}px`,
+      fontFamily: family,
+      fontVariantLigatures: ligatures ? "normal" : "none",
+      fontFeatureSettings: ligatures ? '"liga" 1, "calt" 1' : '"liga" 0, "calt" 0',
+    },
     // Follows the light or dark scheme of the app.
     ".cm-gutters": { backgroundColor: "transparent", color: "#888", border: "none" },
-  });
+    });
 
   /** `count` lines numbered from `first`; the empty one after them has no number. */
   const extensions = (first: number, count: number) => [
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
     lineNumbers({ formatNumber: (line) => (line > count ? "" : String(line + first - 1)) }),
-    theme,
+    makeTheme(LINE, codeFont.size, fontStack(), codeFont.ligatures),
   ];
 
   /** The editor exists only while it is near the screen, so that large diffs stay fast. */
@@ -90,7 +97,7 @@
 </script>
 
 <div class="clip">
-  {#key split}
+  {#key [split, codeFont.size, codeFont.family, codeFont.ligatures].join("|")}
     <div class="diff" style:margin-bottom="-{LINE}px" {@attach diff}></div>
   {/key}
 </div>

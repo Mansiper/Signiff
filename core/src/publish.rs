@@ -41,7 +41,9 @@ pub struct NewReview {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// Changes behaviour: needs a short `what` and a `why`.
     Significant,
+    /// No behaviour change: `what` exactly was done.
     Refactor,
 }
 

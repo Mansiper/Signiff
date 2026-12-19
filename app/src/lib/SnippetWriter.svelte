@@ -150,7 +150,7 @@
   .diff {
     margin: 0;
     padding: 6px;
-    border: 1px solid #8886;
+    border: 1px solid var(--border-strong);
     overflow: auto;
     max-height: 150px;
     font: 12px/1.4 ui-monospace, monospace;
@@ -174,13 +174,13 @@
     background: #2da44e33;
   }
   .removed {
-    background: #d1242f33;
+    background: color-mix(in srgb, var(--danger) 20%, transparent);
   }
   .muted {
     opacity: 0.7;
     margin: 0;
   }
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 </style>

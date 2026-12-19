@@ -78,6 +78,12 @@ pub struct Settings {
     pub indentation_sensitive: Vec<String>,
     /// Split instead of unified diff view.
     pub split_view: bool,
+    /// Font of the code in diffs; empty = the built-in monospace stack.
+    pub code_font: String,
+    /// Size of the code in px (the UI keeps it between 8 and 32).
+    pub code_font_size: u32,
+    /// Font ligatures in the code.
+    pub code_ligatures: bool,
     /// Archived reviews and backup refs older than this many days are pruned at startup.
     pub retention_days: u32,
     /// An OS notification for every new review.
@@ -87,6 +93,7 @@ pub struct Settings {
 }
 
 pub const DEFAULT_RETENTION_DAYS: u32 = 90;
+pub const DEFAULT_CODE_FONT_SIZE: u32 = 12;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -96,6 +103,9 @@ impl Default for Settings {
             theme: Theme::default(),
             indentation_sensitive: Vec::new(),
             split_view: false,
+            code_font: String::new(),
+            code_font_size: DEFAULT_CODE_FONT_SIZE,
+            code_ligatures: false,
             retention_days: DEFAULT_RETENTION_DAYS,
             notifications: true,
             onboarded: false,

@@ -4,6 +4,7 @@
   /** What the user chose in each tab, kept while the app runs. */
   interface TabView {
     order?: Order;
+    bySteps?: boolean;
     showWhitespace: boolean;
     filters: Filters;
   }
@@ -11,7 +12,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { m } from "./paraglide/messages.js";
   import {
     counts,
@@ -27,6 +28,7 @@
     type Row,
   } from "./display";
   import { getSettings, saveSettings } from "./settings";
+  import { sourceBadge, stateLabels } from "./badges";
   import ActionBar from "./ActionBar.svelte";
   import FeedbackHistory from "./FeedbackHistory.svelte";
   import HunkDiff from "./HunkDiff.svelte";
@@ -77,10 +79,12 @@
   // svelte-ignore state_referenced_locally
   tabs.set(review.id, tab);
   let chosenOrder = $state(tab.order);
+  let bySteps = $state(tab.bySteps ?? false);
+  let stepNo = $state(0);
   let showWhitespace = $state(tab.showWhitespace);
   let filters = $state({ ...tab.filters });
   $effect(() => {
-    Object.assign(tab, { order: chosenOrder, showWhitespace, filters: { ...filters } });
+    Object.assign(tab, { order: chosenOrder, bySteps, showWhitespace, filters: { ...filters } });
   });
 
   const files = $derived(revision?.files ?? []);
@@ -88,6 +92,21 @@
   const order = $derived<Order>(steps.length === 0 ? "tree" : (chosenOrder ?? "reading"));
   const list = $derived(sections(files, steps, order, showWhitespace, filters));
   const diffRows = $derived(rows(list, revision?.groups ?? []));
+  /** Where each step starts in `diffRows`; steps need the reading order. */
+  const stepStarts = $derived(
+    diffRows.flatMap((row, index) => (row.type === "step" ? [index] : [])),
+  );
+  const stepping = $derived(bySteps && order === "reading" && stepStarts.length > 0);
+  const stepIndex = $derived(Math.min(stepNo, Math.max(stepStarts.length - 1, 0)));
+  const shownRows = $derived(
+    stepping ? diffRows.slice(stepStarts[stepIndex], stepStarts[stepIndex + 1]) : diffRows,
+  );
+  /** The file under the keyboard cursor, highlighted in the sidebar. */
+  const activePath = $derived.by(() => {
+    const row = diffRows.find((r) => r.key === cursor);
+    return row && "file" in row ? row.file.path : undefined;
+  });
+  const stepRow = $derived(stepping ? diffRows[stepStarts[stepIndex]] : undefined);
   const count = $derived(counts(files, showWhitespace));
   const viewed = $derived(progress(files, showWhitespace));
   const commentCount = $derived(
@@ -241,16 +260,58 @@
       : diffRows.find((row) => "file" in row && row.file.path === path)?.key;
     if (!key) return;
     expanded[key] = true;
-    const target = [...pane!.querySelectorAll<HTMLElement>("[data-row]")].find(
+    reveal(key);
+  }
+
+  /** Shows the step that holds a row (when reading by steps) and scrolls to the row. */
+  async function reveal(key: string) {
+    if (stepping) {
+      const at = diffRows.findIndex((row) => row.key === key);
+      const step = stepStarts.filter((start) => start <= at).length - 1;
+      if (step >= 0 && step !== stepIndex) {
+        stepNo = step;
+        await tick();
+      }
+    }
+    const target = [...(pane?.querySelectorAll<HTMLElement>("[data-row]") ?? [])].find(
       (element) => element.dataset.row === key,
     );
     target?.scrollIntoView?.({ block: "start" });
+  }
+
+  function goStep(step: number) {
+    stepNo = Math.min(Math.max(step, 0), stepStarts.length - 1);
+    cursor = undefined;
+    pane?.scrollTo?.({ top: 0 });
+  }
+
+  /** Added and removed lines of a file, from the hunk text. */
+  function stats(file: DiffFile) {
+    let added = 0;
+    let removed = 0;
+    for (const hunk of file.hunks) {
+      for (const line of hunk.text.split("\n")) {
+        if (line.startsWith("+") && !line.startsWith("+++")) added++;
+        else if (line.startsWith("-") && !line.startsWith("---")) removed++;
+      }
+    }
+    return { added, removed };
   }
 
   const fileName = (path: string) => path.split("/").pop()!;
   const folderName = (path: string) => path.split("/").slice(0, -1).join("/");
   const title = (file: DiffFile) =>
     file.old_path ? `${file.old_path} → ${file.path}` : file.path;
+
+  /** A click hides or shows a kind; with Alt only that kind is shown (again: all of them). */
+  function filter(kind: Kind, only: boolean) {
+    if (!only) {
+      filters[kind] = !filters[kind];
+      return;
+    }
+    const alone = kinds.every(([other]) => filters[other] === (other === kind));
+    for (const [other] of kinds) filters[other] = alone ? true : other === kind;
+  }
 
   async function setSplit(value: boolean) {
     split = value;
@@ -274,14 +335,27 @@
     if (!row) return;
     cursor = row.key;
     if (row.type === "hunk") expanded[row.key] = true;
-    const target = [...pane!.querySelectorAll<HTMLElement>("[data-row]")].find(
-      (element) => element.dataset.row === row.key,
-    );
-    target?.scrollIntoView?.({ block: "start" });
+    reveal(row.key);
   }
 
   function keydown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
+    if (event.key === "Escape" && compare && !sendBack && !target?.closest("dialog")) {
+      compare = undefined;
+      return;
+    }
+    if (
+      stepping &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !sendBack &&
+      (event.key === "ArrowRight" || event.key === "ArrowLeft")
+    ) {
+      event.preventDefault();
+      goStep(stepIndex + (event.key === "ArrowRight" ? 1 : -1));
+      return;
+    }
     if (
       event.ctrlKey ||
       event.metaKey ||
@@ -322,47 +396,70 @@
 
 {#snippet hunkView(hunk: Hunk, annotated: boolean)}
   <div class="hunk" class:unexplained={annotated && !hunk.annotation}>
-    <div class="code">
-      <div class="range">{hunk.header}</div>
-      <HunkDiff {hunk} {split} />
-    </div>
     {#if annotated}
       <aside class="annotation">
-        {#if hunk.annotation}
-          <p class="what">{hunk.annotation.what}</p>
-          {#if hunk.annotation.why}
-            <p class="why">{hunk.annotation.why}</p>
+        <svg class="bubble" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path
+            d="M2.5 2.5h11v8h-6l-3 3v-3h-2z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <div>
+          {#if hunk.annotation}
+            <p class="what">{hunk.annotation.what}</p>
+            {#if hunk.annotation.why}
+              <p class="why">{hunk.annotation.why}</p>
+            {/if}
+            {#if hunk.annotation.from_previous}
+              <p class="why">{m.from_previous()}</p>
+            {/if}
+            {@const check = hunk.annotation.verification}
+            {#if check?.status === "format"}
+              <p class="verified">{m.verified_format()}</p>
+            {:else if check?.status === "moved"}
+              <p class="verified">
+                {(check.direction === "to" ? m.verified_moved_to : m.verified_moved_from)({
+                  path: check.path,
+                })}
+                <button class="link" onclick={() => jump(check.hunk_id, check.path)}>
+                  {m.go_to_hunk()}
+                </button>
+              </p>
+            {:else if check?.status === "rename"}
+              <p class="verified">{m.verified_rename({ mapping: mappingText(check.mapping) })}</p>
+            {:else if check?.status === "unverified"}
+              <p class="label warning-text">{m.unverified()}</p>
+            {:else if check?.status === "unsupported"}
+              <p class="why">{m.unsupported()}</p>
+            {/if}
+          {:else}
+            <p class="label">{m.no_explanation()}</p>
           {/if}
-          {#if hunk.annotation.from_previous}
-            <p class="muted">{m.from_previous()}</p>
+        </div>
+      </aside>
+    {/if}
+    <div class="range">
+      <span class="header">{hunk.header}</span>
+      {#if annotated}
+        <span class="tools">
+          {#if !(hunk.id in drafts)}
+            <button onclick={() => (drafts[hunk.id] = hunk.comment ?? "")}>
+              {hunk.comment ? m.comment_edit() : m.comment_add()}
+            </button>
           {/if}
-          {@const check = hunk.annotation.verification}
-          {#if check?.status === "format"}
-            <p class="verified">{m.verified_format()}</p>
-          {:else if check?.status === "moved"}
-            <p class="verified">
-              {(check.direction === "to" ? m.verified_moved_to : m.verified_moved_from)({
-                path: check.path,
-              })}
-              <button class="link" onclick={() => jump(check.hunk_id, check.path)}>
-                {m.go_to_hunk()}
-              </button>
-            </p>
-          {:else if check?.status === "rename"}
-            <p class="verified">{m.verified_rename({ mapping: mappingText(check.mapping) })}</p>
-          {:else if check?.status === "unverified"}
-            <p class="label warning-text">{m.unverified()}</p>
-          {:else if check?.status === "unsupported"}
-            <p class="muted">{m.unsupported()}</p>
-          {/if}
-        {:else}
-          <p class="label">{m.no_explanation()}</p>
-        {/if}
-        <label>
-          <input type="checkbox" checked={hunk.viewed} onchange={() => toggleViewed(hunk)} />
-          {m.viewed()}
-        </label>
-        {#if hunk.id in drafts}
+          <label>
+            <input type="checkbox" checked={hunk.viewed} onchange={() => toggleViewed(hunk)} />
+            {m.viewed()}
+          </label>
+        </span>
+      {/if}
+    </div>
+    {#if annotated}
+      {#if hunk.id in drafts}
+        <div class="note">
           <textarea
             rows="3"
             aria-label={m.comment_label({ header: hunk.header })}
@@ -370,16 +467,26 @@
           ></textarea>
           <button onclick={() => saveComment(hunk)}>{m.comment_save()}</button>
           <button onclick={() => delete drafts[hunk.id]}>{m.cancel()}</button>
-        {:else if hunk.comment}
+        </div>
+      {:else if hunk.comment}
+        <div class="note">
           <p class="mine">{hunk.comment}</p>
-          <button onclick={() => (drafts[hunk.id] = hunk.comment ?? "")}>{m.comment_edit()}</button>
           <button onclick={() => removeComment(hunk)}>{m.comment_remove()}</button>
-        {:else}
-          <button onclick={() => (drafts[hunk.id] = "")}>{m.comment_add()}</button>
-        {/if}
-      </aside>
+        </div>
+      {/if}
     {/if}
+    <HunkDiff {hunk} {split} />
   </div>
+{/snippet}
+
+{#snippet fileHead(file: DiffFile)}
+  {@const stat = stats(file)}
+  <h2 class="filehead">
+    <span class="fpath">
+      {#if file.old_path}{file.old_path} → {/if}<span class="fdir">{folderName(file.path) ? `${folderName(file.path)}/` : ""}</span><strong>{fileName(file.path)}</strong>
+    </span>
+    <span class="stat"><span class="plus">+{stat.added}</span> <span class="minus">−{stat.removed}</span></span>
+  </h2>
 {/snippet}
 
 {#snippet collapsed(key: string, label: string, note: string, warning = false)}
@@ -401,9 +508,14 @@
     {#if order === "tree" && folderName(file.path) && (index === 0 || folderName(entries[index - 1].file.path) !== folderName(file.path))}
       <li class="folder">{folderName(file.path)}/</li>
     {/if}
-    <li class:nested={order === "tree" && folderName(file.path)}>
+    <li class:nested={order === "tree" && folderName(file.path)} class:active={file.path === activePath}>
       <button class="link" title={title(file)} onclick={() => jump(hunks[0]?.id, file.path)}>
-        {order === "tree" ? fileName(file.path) : file.path}
+        {#if order === "tree"}
+          {fileName(file.path)}
+        {:else}
+          <strong>{fileName(file.path)}</strong>
+          <span class="dir">{folderName(file.path)}</span>
+        {/if}
       </button>
       {#each hunks as hunk (hunk.id)}
         <button
@@ -420,36 +532,64 @@
 
 <article>
   <header>
-    <h1>{review.title}</h1>
-    <p class="summary">{review.summary}</p>
-    <p class="meta">
-      {#if review.link && isWebLink(review.link)}
-        <!-- The whole address is the label: the user sees where it goes. -->
-        <button class="url link" onclick={() => follow(review.link!)}>{review.link}</button>
-      {:else if review.link}
-        <span class="url">{review.link}</span>
-      {/if}
-      {#if review.agent_name}<span>{review.agent_name}</span>{/if}
-      <time>{new Date(review.updated_at * 1000).toLocaleString()}</time>
-      {#if revision}
-        <label>
-          {m.revision()}
-          <select
-            value={revision.number}
-            onchange={(event) => select(Number(event.currentTarget.value))}
+    <div class="headrow">
+      <div class="titles">
+        <p class="meta">
+          <span class="pill source">{sourceBadge(review.source)}</span>
+          <span class="pill state">{stateLabels[review.state]?.() ?? review.state}</span>
+          {#if review.link && isWebLink(review.link)}
+            <!-- The whole address is the label: the user sees where it goes. -->
+            <button class="url link" onclick={() => follow(review.link!)}>{review.link}</button>
+          {:else if review.link}
+            <span class="url">{review.link}</span>
+          {/if}
+          {#if review.agent_name}<span>{review.agent_name} ·</span>{/if}
+          <time>{new Date(review.updated_at * 1000).toLocaleString()}</time>
+        </p>
+        <h1>{review.title}</h1>
+        <p class="summary">{review.summary}</p>
+        {#if revision}
+          <p class="chips">
+            <label class="chip">
+              {m.revision()}
+              <select
+                value={revision.number}
+                onchange={(event) => select(Number(event.currentTarget.value))}
+              >
+                {#each revision.revisions as item (item.number)}
+                  <option value={item.number}>{item.number} · {item.head_sha.slice(0, 7)}</option>
+                {/each}
+              </select>
+            </label>
+            {#if revision.number > 1}
+              <button class="chip" onclick={() => showChanges(revision!.number - 1, revision!.number)}>
+                {m.since_previous()}
+              </button>
+            {/if}
+          </p>
+        {/if}
+      </div>
+      <div class="actions">
+        {#if revision && sendable}
+          <button
+            class="send-back"
+            disabled={isOld}
+            title={isOld ? m.latest_revision_only() : undefined}
+            onclick={() => (sendBack = "comments")}
           >
-            {#each revision.revisions as item (item.number)}
-              <option value={item.number}>{item.number} · {item.head_sha.slice(0, 7)}</option>
-            {/each}
-          </select>
-        </label>
-        {#if revision.number > 1}
-          <button onclick={() => showChanges(revision!.number - 1, revision!.number)}>
-            {m.since_previous()}
+            {commentCount ? m.send_back_count({ count: commentCount }) : m.send_back()}
           </button>
         {/if}
-      {/if}
-    </p>
+        <ActionBar
+          {review}
+          revision={revision?.number ?? 0}
+          old={isOld}
+          onchanged={changed}
+          onload={loadNewRevision}
+          onhandoff={() => (sendBack = "conflict")}
+        />
+      </div>
+    </div>
     {#if moved && revision}
       <p class="banner" role="status">
         {m.new_version()}
@@ -474,26 +614,26 @@
           <button
             class="filter {kind}"
             aria-pressed={filters[kind]}
-            onclick={() => (filters[kind] = !filters[kind])}
+            title={m.filter_hint()}
+            onclick={(event) => filter(kind, event.altKey)}
           >
-            {label()} {count[kind]}
+            {label()} <span class="n">{count[kind]}</span>
           </button>
         {/each}
-        <span>{m.progress({ viewed: viewed.viewed, total: viewed.total })}</span>
+        <span class="progress">
+          <progress max={viewed.total || 1} value={viewed.viewed}></progress>
+          {m.progress({ viewed: viewed.viewed, total: viewed.total })}
+        </span>
       {/if}
-      <label>
+      <label class="whitespace">
         <input type="checkbox" bind:checked={showWhitespace} />
         {m.show_whitespace()}
       </label>
-      {#if sendable}
-        <button
-          class="send-back"
-          disabled={isOld}
-          title={isOld ? m.latest_revision_only() : undefined}
-          onclick={() => (sendBack = "comments")}
-        >
-          {commentCount ? m.send_back_count({ count: commentCount }) : m.send_back()}
-        </button>
+      {#if !compare && order === "reading" && steps.length}
+        <span class="switch">
+          <button aria-pressed={!bySteps} onclick={() => (bySteps = false)}>{m.mode_full()}</button>
+          <button aria-pressed={bySteps} onclick={() => (bySteps = true)}>{m.mode_steps()}</button>
+        </span>
       {/if}
       <span class="switch">
         <button aria-pressed={!split} onclick={() => setSplit(false)}>{m.unified()}</button>
@@ -507,7 +647,7 @@
           {compare.to
             ? m.comparing_revisions({ from: compare.from, to: compare.to })
             : m.comparing_current({ from: compare.from })}
-          <button onclick={() => (compare = undefined)}>{m.back()}</button>
+          <button title="{m.back()} (Esc)" onclick={() => (compare = undefined)}>{m.back()}</button>
         </p>
         {#each compared.flatMap((section) => section.files) as { file, hunks } (file.path)}
           {#if file.noise || hunks.length === 0}
@@ -517,7 +657,7 @@
               file.noise ? noiseLabel[file.noise]() : m.no_content_changes(),
             )}
           {:else}
-            <h2>{title(file)}</h2>
+            {@render fileHead(file)}
           {/if}
           {#if (!file.noise && hunks.length) || expanded[`compare-${file.path}`]}
             {#each hunks as hunk (hunk.id)}
@@ -544,26 +684,57 @@
           {#each list as section, index (index)}
             {#if order === "reading"}
               <h3>
-                {section.step
-                  ? `${section.step.number}. ${section.step.title}`
-                  : m.other_changes()}
+                {#if section.step}
+                  <span class="num">{section.step.number}</span>
+                  <span>{section.step.title}</span>
+                {:else}
+                  <span class="num"></span>
+                  <span>{m.other_changes()}</span>
+                {/if}
               </h3>
               {#if section.step?.note}<p class="muted">{section.step.note}</p>{/if}
             {/if}
-            <ul>{@render changeList(section.files)}</ul>
+            <ul class:indent={order === "reading"}>{@render changeList(section.files)}</ul>
           {/each}
         </nav>
 
         <div class="diffs" bind:this={pane}>
-          {#each diffRows as row (row.key)}
+          {#if stepping && stepRow?.type === "step"}
+            <div class="stepbar">
+              <div>
+                <p class="eyebrow">{m.step_of({ number: stepIndex + 1, total: stepStarts.length })}</p>
+                <h2 class="step">{stepRow.title ?? m.other_changes()}</h2>
+                {#if stepRow.note}<p class="muted">{stepRow.note}</p>{/if}
+              </div>
+              <span class="buttons">
+                <button
+                  title="{m.previous_step()} (Alt+←)"
+                  disabled={stepIndex === 0}
+                  onclick={() => goStep(stepIndex - 1)}
+                >
+                  {m.previous_step()}
+                </button>
+                <button
+                  title="{m.next_step()} (Alt+→, n)"
+                  disabled={stepIndex === stepStarts.length - 1}
+                  onclick={() => goStep(stepIndex + 1)}
+                >
+                  {m.next_step()}
+                </button>
+              </span>
+            </div>
+          {/if}
+          {#each shownRows as row (row.key)}
             <section data-row={row.key} class:cursor={cursor === row.key}>
               {#if row.type === "step"}
-                <h2 class="step">
-                  {row.number ? `${row.number}. ${row.title}` : m.other_changes()}
-                </h2>
-                {#if row.note}<p class="muted">{row.note}</p>{/if}
+                {#if !stepping}
+                  <h2 class="step">
+                    {row.number ? `${row.number}. ${row.title}` : m.other_changes()}
+                  </h2>
+                  {#if row.note}<p class="muted">{row.note}</p>{/if}
+                {/if}
               {:else if row.type === "file"}
-                <h2>{title(row.file)}</h2>
+                {@render fileHead(row.file)}
               {:else if row.type === "hunk"}
                 {@render hunkView(row.hunk, true)}
               {:else if row.type === "refactor"}
@@ -618,20 +789,13 @@
     />
   {/if}
 
-  <ActionBar
-    {review}
-    revision={revision?.number ?? 0}
-    old={isOld}
-    onchanged={changed}
-    onload={loadNewRevision}
-    onhandoff={() => (sendBack = "conflict")}
-  />
 </article>
 
 <style>
   section.cursor {
-    outline: 2px solid #0969da66;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
+    border-radius: var(--radius);
   }
 
   article {
@@ -644,27 +808,135 @@
   header,
   .toolbar,
   .notice {
-    padding: 0 20px;
+    padding: 0 24px;
+  }
+
+  header {
+    padding-bottom: 4px;
+  }
+
+  .headrow {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-top: 16px;
+  }
+
+  .titles {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .actions {
+    flex: 0 1 520px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: flex-start;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .actions .send-back {
+    padding: 9px 18px;
+    margin: 0;
+  }
+
+  .pill {
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--link);
+  }
+
+  .pill.source {
+    background: color-mix(in srgb, var(--warn) 20%, transparent);
+    color: var(--warn);
+  }
+
+  .chips {
+    display: flex;
+    gap: 10px;
+    margin: 0 0 12px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--muted);
+  }
+
+  .chip select {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .filehead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 20px 0 10px;
+    padding: 10px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    font: 13px ui-monospace, "Cascadia Code", monospace;
+  }
+
+  .fdir {
+    color: var(--muted);
+  }
+
+  .stat {
+    flex: none;
+  }
+
+  .plus {
+    color: #2da44e;
+  }
+
+  .minus {
+    color: var(--muted);
+  }
+
+  .whitespace {
+    margin-left: auto;
   }
 
   h1 {
-    font-size: 18px;
-    margin: 10px 0 4px;
+    font-size: 24px;
+    margin: 14px 0 6px;
   }
 
   h2 {
-    font-size: 13px;
-    margin: 16px 0 6px;
+    font: 600 13px ui-monospace, "Cascadia Code", monospace;
+    margin: 20px 0 8px;
     overflow-wrap: anywhere;
   }
 
   h2.step {
-    font-size: 15px;
+    font: 600 18px Inter, system-ui, sans-serif;
+    margin: 0;
   }
 
   h3 {
-    font-size: 13px;
-    margin: 10px 0 2px;
+    display: flex;
+    gap: 0;
+    font-size: 14px;
+    margin: 16px 0 4px;
+    padding: 0 8px;
   }
 
   .summary,
@@ -684,6 +956,12 @@
     white-space: pre-wrap;
   }
 
+  .summary {
+    color: var(--muted);
+    max-width: 90ch;
+    margin: 0 0 12px;
+  }
+
   .meta,
   .toolbar {
     display: flex;
@@ -693,8 +971,9 @@
   }
 
   .meta {
-    font-size: 12px;
-    margin: 4px 0;
+    font-size: 13px;
+    color: var(--muted);
+    margin: 4px 0 8px;
   }
 
   span.url {
@@ -704,35 +983,71 @@
   button.url {
     color: var(--link);
     text-decoration: underline;
+    border: 0;
+    padding: 0;
+    background: none;
   }
 
   .toolbar {
-    padding-block: 6px;
-    border-block: 1px solid #8884;
+    padding-block: 12px;
+    margin-top: 8px;
+    border-block: 1px solid var(--border);
   }
 
-  button {
-    border: 1px solid #8886;
-    border-radius: 4px;
+  .toolbar label,
+  .progress {
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  progress {
+    width: 160px;
+    height: 6px;
+  }
+
+  .switch {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--surface);
+  }
+
+  .switch button {
+    padding: 4px 14px;
+    border: 0;
+    border-radius: 7px;
     background: none;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
+    color: var(--muted);
   }
 
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
+  .switch button[aria-pressed="true"] {
+    background: var(--surface-2);
+    color: var(--text);
   }
 
-  button[aria-pressed="true"] {
-    background: #8884;
+  .filter {
+    padding: 6px 14px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+  }
+
+  .filter[aria-pressed="true"] {
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .banner {
-    background: #bf87002a;
-    border-radius: 4px;
-    padding: 4px 8px;
+    background: color-mix(in srgb, var(--warn) 18%, transparent);
+    border-radius: var(--radius);
+    padding: 6px 12px;
   }
 
   .body {
@@ -742,54 +1057,115 @@
   }
 
   nav {
-    flex: 0 0 240px;
+    flex: 0 0 280px;
     overflow: auto;
-    padding: 8px 12px;
-    border-right: 1px solid #8884;
+    padding: 12px 14px;
+    border-right: 1px solid var(--border);
+  }
+
+  nav .switch {
+    margin-bottom: 4px;
+  }
+
+  nav .switch button {
+    flex: 1;
   }
 
   ul {
     list-style: none;
-    margin: 4px 0;
+    margin: 2px 0;
     padding: 0;
   }
 
   li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    border-radius: var(--radius);
     overflow-wrap: anywhere;
   }
 
+  li:hover {
+    background: var(--surface);
+  }
+
+  li.active {
+    background: var(--surface-2);
+  }
+
+  ul.indent li {
+    padding-left: 36px;
+  }
+
+  .num {
+    flex: none;
+    width: 28px;
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  .n {
+    margin-left: 4px;
+    color: var(--muted);
+  }
+
+  .filter[aria-pressed="true"] .n {
+    color: var(--text);
+  }
+
+  .filter.unexplained .n {
+    color: var(--warn);
+  }
+
+  li:not(.folder) > button.link {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
   .nested {
-    padding-left: 12px;
+    margin-left: 12px;
   }
 
   .folder {
-    opacity: 0.7;
+    color: var(--muted);
   }
 
   button.link {
     border: 0;
     padding: 0;
+    background: none;
     text-align: left;
   }
 
+  button.link:hover {
+    background: none;
+  }
+
+  .dir {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
   button.dot {
+    flex: none;
     width: 10px;
     height: 10px;
     padding: 0;
-    margin-left: 3px;
     border-radius: 50%;
-    border: 2px solid #0969da;
-    background: #0969da;
+    border: 2px solid var(--accent);
+    background: var(--accent);
   }
 
   button.dot.refactor {
-    border-color: #8888;
-    background: #8888;
+    border-color: var(--muted);
+    background: var(--muted);
   }
 
   button.dot.unexplained {
-    border-color: #bf8700;
-    background: #bf8700;
+    border-color: var(--warn);
+    background: var(--warn);
   }
 
   button.dot.seen {
@@ -800,72 +1176,127 @@
     flex: 1;
     min-width: 0;
     overflow: auto;
-    padding: 0 12px 40px;
+    padding: 20px 24px 48px;
+  }
+
+  .stepbar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .eyebrow {
+    margin: 0 0 2px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .stepbar .buttons {
+    display: flex;
+    gap: 8px;
   }
 
   .hunk {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 260px;
-    border: 1px solid #8884;
-    border-radius: 4px;
-    margin-bottom: 8px;
-  }
-
-  .compare .hunk {
-    grid-template-columns: minmax(0, 1fr);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 14px;
+    overflow: hidden;
+    background: var(--bg);
   }
 
   .hunk.unexplained {
-    border-color: #bf8700;
-    box-shadow: inset 3px 0 #bf8700;
-  }
-
-  .code {
-    min-width: 0;
-  }
-
-  .range,
-  .path {
-    font: 11px ui-monospace, monospace;
-    opacity: 0.6;
-    padding: 2px 6px;
+    border-color: var(--warn);
   }
 
   .annotation {
-    border-left: 1px solid #8884;
-    padding: 4px 10px;
-    font-size: 13px;
+    display: flex;
+    gap: 12px;
+    padding: 12px 16px;
+    background: color-mix(in srgb, var(--accent) 9%, var(--bg));
+  }
+
+  .bubble {
+    flex: none;
+    margin-top: 2px;
+    color: var(--accent);
   }
 
   .annotation p {
-    margin: 2px 0 6px;
+    margin: 0;
+  }
+
+  .what {
+    font-size: 15px;
   }
 
   .why {
-    opacity: 0.8;
+    color: var(--muted);
   }
 
-  .annotation textarea {
+  .range {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 12px 6px 16px;
+    border-block: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .header,
+  .path {
+    font: 12px ui-monospace, "Cascadia Code", monospace;
+    color: var(--muted);
+  }
+
+  .path {
+    padding: 2px 6px;
+  }
+
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+  }
+
+  .tools button {
+    padding: 3px 12px;
+  }
+
+  .tools label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+
+  .note {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .note textarea {
     display: block;
     box-sizing: border-box;
     width: 100%;
-    margin-bottom: 4px;
-    font: inherit;
+    margin-bottom: 6px;
   }
 
   .mine {
-    border-left: 2px solid #bf8700;
-    padding-left: 6px;
+    border-left: 2px solid var(--warn);
+    margin: 0 0 6px;
+    padding-left: 8px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
-  .send-back {
-    margin-left: auto;
-  }
-
   .label {
-    color: #bf8700;
+    color: var(--warn);
     font-weight: 600;
   }
 
@@ -874,7 +1305,7 @@
   }
 
   .verified {
-    color: #1a7f37;
+    color: #2da44e;
   }
 
   .collapsed.warning {
@@ -886,17 +1317,17 @@
     display: flex;
     gap: 8px;
     width: 100%;
-    margin-bottom: 8px;
-    padding: 4px 8px;
+    margin-bottom: 12px;
+    padding: 8px 14px;
     text-align: left;
-    opacity: 0.8;
+    color: var(--muted);
   }
 
   .muted {
-    opacity: 0.6;
+    color: var(--muted);
   }
 
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 </style>
