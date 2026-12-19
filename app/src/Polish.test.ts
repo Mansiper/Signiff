@@ -17,6 +17,9 @@ const settings = (extra: Partial<Settings> = {}): Settings => ({
   theme: "system" as const,
   indentation_sensitive: [],
   split_view: false,
+  code_font: "",
+  code_font_size: 12,
+  code_ligatures: false,
   retention_days: 90,
   notifications: true,
   onboarded: true,
@@ -131,16 +134,66 @@ describe("settings", () => {
     await fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
 
     await fireEvent.click(await screen.findByRole("checkbox", { name: /side by side/ }));
-    await fireEvent.input(screen.getByRole("spinbutton"), { target: { value: "30" } });
-    await fireEvent.input(screen.getByRole("textbox"), { target: { value: "*.py\n\nMakefile" } });
+    await fireEvent.input(screen.getByLabelText(/Code font \(name/), { target: { value: "Fira Code" } });
+    await fireEvent.click(screen.getByRole("checkbox", { name: /ligatures/ }));
+    await fireEvent.input(screen.getByLabelText(/Archived|older|days|Keep/i), { target: { value: "30" } });
+    await fireEvent.input(screen.getAllByRole("textbox").at(-1)!, { target: { value: "*.py\n\nMakefile" } });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await vi.waitFor(() => expect(calls("save_settings")).toHaveLength(1));
     expect(calls("save_settings")[0][1]).toMatchObject({
-      settings: { split_view: true, retention_days: 30, indentation_sensitive: ["*.py", "Makefile"] },
+      settings: { split_view: true, code_font: "Fira Code", code_ligatures: true, retention_days: 30, indentation_sensitive: ["*.py", "Makefile"] },
     });
     expect(calls("set_autostart")[0][1]).toEqual({ enabled: false });
     expect(await screen.findByText("Saved.")).toBeTruthy();
+  });
+
+  it("changes the code size with Ctrl plus and minus and saves it", async () => {
+    answer({ list_reviews: [review(1, "First")] });
+    render(App);
+    await screen.findByRole("tab");
+
+    await fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    await fireEvent.keyDown(window, { key: "-", ctrlKey: true });
+
+    await vi.waitFor(() => expect(calls("save_settings")).toHaveLength(1));
+    expect(calls("save_settings")[0][1]).toMatchObject({ settings: { code_font_size: 13 } });
+  });
+
+  it("closes the settings on Esc", async () => {
+    answer({ list_reviews: [review(1, "First")], autostart_enabled: false, onboarding });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings" });
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(await screen.findByRole("tab")).toBeTruthy();
+  });
+
+  it("opens the about page with the project links, and closes it on Esc", async () => {
+    answer({ list_reviews: [review(1, "First")] });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "About" }));
+
+    expect(await screen.findByRole("button", { name: "Buy me a coffee" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Signiff on GitHub" })).toBeTruthy();
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(await screen.findByRole("tab")).toBeTruthy();
+  });
+
+  it("changes the tab on Alt+Tab and Alt+Shift+Tab", async () => {
+    answer({ list_reviews: [review(2, "Second"), review(1, "First")] });
+    render(App);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs[0].getAttribute("aria-selected")).toBe("true");
+
+    await fireEvent.keyDown(window, { key: "Tab", altKey: true });
+    expect(screen.getAllByRole("tab")[1].getAttribute("aria-selected")).toBe("true");
+
+    await fireEvent.keyDown(window, { key: "Tab", altKey: true, shiftKey: true });
+    expect(screen.getAllByRole("tab")[0].getAttribute("aria-selected")).toBe("true");
   });
 
   it("runs the wizard again", async () => {

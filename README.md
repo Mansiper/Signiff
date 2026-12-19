@@ -7,6 +7,24 @@ review shows up as a tab in Signiff, where you read it, merge, revert or send co
 It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
 [`docs/PLAN.md`](docs/PLAN.md) in the owner's checkout.
 
+## Using it
+
+- **Reading a review:** the header shows the task, its source and state. *Full* shows every step
+  one after another, *By steps* shows one step at a time (Alt+←/→ or **Next step**). The left
+  list follows the agent's reading order or the directory tree, with one dot per hunk. Every
+  hunk has its own **Comment** and **Viewed**.
+- **Filters:** Significant / Refactor / Unexplained hide a kind of hunk; Alt+click shows only
+  that kind.
+- **Actions:** *Send back to agent*, *Mark reviewed* and *Commit* / *Merge* are in the header;
+  the rest (discard, revert, close, undo, history) are under **⋯**.
+- **Keys:** `j`/`k` next/previous significant hunk, `n` next step, `t` next tab, `v` viewed,
+  `r` mark reviewed, Alt+Tab / Alt+Shift+Tab (Ctrl+Tab on Windows) next / previous tab, `Esc` closes Settings, the revision comparison and menus. Hover a button
+  to see its key.
+- **Settings** (gear): theme (system, light, dark, high contrast), split or unified diffs, code
+  font (name, size, ligatures; Ctrl +/−/0 or Ctrl+wheel change the size), notifications,
+  autostart, retention and the feedback channels.
+- **About** (the *i* icon): project and support links.
+
 ## Install
 
 Download a package from the [releases](https://github.com/Mansiper/Signiff/releases):
@@ -65,6 +83,11 @@ machine without a display).
 
 Pull requests run `.github/workflows/ci.yml`: tests, unsigned packages for the three platforms
 (kept as workflow artifacts) and the smoke test of each.
+
+## Support
+
+Signiff is free. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/mansiper).
+Bugs and ideas: [GitHub issues](https://github.com/Mansiper/Signiff/issues).
 
 ## License
 

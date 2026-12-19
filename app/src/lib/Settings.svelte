@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { m } from "./paraglide/messages.js";
+  import { clampSize, FALLBACK } from "./codefont.svelte";
   import SnippetWriter from "./SnippetWriter.svelte";
   import {
     autostartEnabled,
@@ -20,6 +21,17 @@
   }
   let { settings, onsaved, onwizard, onclose }: Props = $props();
 
+  const fonts = [
+    "Cascadia Code",
+    "Cascadia Mono",
+    "JetBrains Mono",
+    "Fira Code",
+    "Source Code Pro",
+    "Consolas",
+    "Menlo",
+    "Monaco",
+    "Courier New",
+  ];
   // svelte-ignore state_referenced_locally
   let draft = $state<Settings>(structuredClone($state.snapshot(settings)));
   // svelte-ignore state_referenced_locally
@@ -60,7 +72,13 @@
       error = String(e);
     }
   }
+
+  function keydown(event: KeyboardEvent) {
+    if (event.key === "Escape" && !event.defaultPrevented) onclose();
+  }
 </script>
+
+<svelte:window onkeydown={keydown} />
 
 <section class="settings">
   <h1>{m.settings_title()}</h1>
@@ -82,6 +100,45 @@
     </select>
   </label>
   <label><input type="checkbox" bind:checked={draft.split_view} /> {m.setting_split()}</label>
+  <fieldset class="code">
+    <label>
+      {m.setting_code_font()}
+      <input
+        type="text"
+        list="code-fonts"
+        placeholder="Cascadia Code"
+        bind:value={draft.code_font}
+      />
+      <datalist id="code-fonts">
+        {#each fonts as font (font)}<option value={font}></option>{/each}
+      </datalist>
+    </label>
+    <label>
+      {m.setting_code_size()}
+      <input
+        type="number"
+        min="8"
+        max="32"
+        value={draft.code_font_size}
+        onchange={(event) => (draft.code_font_size = clampSize(Number(event.currentTarget.value)))}
+      />
+    </label>
+    <label>
+      <input type="checkbox" bind:checked={draft.code_ligatures} />
+      {m.setting_ligatures()}
+    </label>
+    <p
+      class="preview"
+      aria-label={m.code_preview()}
+      style:font-family={draft.code_font.trim()
+        ? `"${draft.code_font.trim().replace(/["\\]/g, "")}", ${FALLBACK}`
+        : FALLBACK}
+      style:font-size="{draft.code_font_size}px"
+      style:font-variant-ligatures={draft.code_ligatures ? "normal" : "none"}
+    >
+      const arrow = (a, b) =&gt; a !== b &amp;&amp; a &lt;= b; // -&gt; =&gt; != &lt;= ===
+    </p>
+  </fieldset>
   <label>
     <input type="checkbox" bind:checked={draft.notifications} />
     {m.setting_notifications()}
@@ -106,7 +163,7 @@
     <button onclick={save}>{m.save()}</button>
     <button onclick={onwizard}>{m.run_wizard()}</button>
     <button onclick={() => (adding = !adding)} aria-expanded={adding}>{m.add_to_project()}</button>
-    <button onclick={onclose}>{m.close()}</button>
+    <button title="{m.close()} (Esc)" onclick={onclose}>{m.close()}</button>
   </div>
   {#if saved}<p role="status">{m.settings_saved()}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -130,6 +187,7 @@
   }
   select,
   textarea,
+  input[type="text"],
   input[type="number"] {
     display: block;
     margin-top: 2px;
@@ -137,6 +195,14 @@
   textarea {
     width: 100%;
     box-sizing: border-box;
+  }
+  .preview {
+    margin: 6px 0 0;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    white-space: pre-wrap;
   }
   fieldset label {
     display: block;
@@ -147,6 +213,6 @@
     gap: 8px;
   }
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 </style>

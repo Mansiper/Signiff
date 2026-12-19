@@ -15,6 +15,9 @@ export interface Settings {
   theme: Theme;
   indentation_sensitive: string[];
   split_view: boolean;
+  code_font: string;
+  code_font_size: number;
+  code_ligatures: boolean;
   retention_days: number;
   notifications: boolean;
   onboarded: boolean;

@@ -1,4 +1,6 @@
-<script lang="ts">
+  <script lang="ts">
+  import { applyCodeFont, clampSize, codeFont } from "./lib/codefont.svelte";
+  import { sourceBadge, stateLabels } from "./lib/badges";
   import { onMount } from "svelte";
   import { m } from "./lib/paraglide/messages.js";
   import {
@@ -9,12 +11,13 @@
     type Review,
     type Source,
   } from "./lib/reviews";
+  import About from "./lib/About.svelte";
   import ReviewPane from "./lib/ReviewPane.svelte";
   import Settings from "./lib/Settings.svelte";
   import Wizard from "./lib/Wizard.svelte";
   import { watchForSmokeTest } from "./lib/smoke";
   import { sortReviews, type SortKey } from "./lib/display";
-  import { appProblems, getSettings, searchReviews, type Settings as UserSettings } from "./lib/settings";
+  import { appProblems, getSettings, saveSettings, searchReviews, type Settings as UserSettings } from "./lib/settings";
 
   let reviews = $state<Review[]>([]);
   let selectedId = $state<number>();
@@ -27,7 +30,7 @@
   let archive = $state(false);
   const archived = $derived(reviews.filter(finished).length);
 
-  let screen = $state<"reviews" | "settings" | "wizard">("reviews");
+  let screen = $state<"reviews" | "settings" | "wizard" | "about">("reviews");
   let settings = $state<UserSettings>();
   /** Tabs, or the sortable list of everything in the inbox. */
   let view = $state<"tabs" | "list">("tabs");
@@ -99,16 +102,31 @@
   }
 
   /** Tabs follow the list's order; the keys step through them. */
-  function nextTab() {
+  function nextTab(step = 1) {
     if (shown.length < 2) return;
     const at = shown.findIndex((r) => r.id === selected?.id);
-    const next = shown[(at + 1) % shown.length];
+    const next = shown[(at + step + shown.length) % shown.length];
     selectedId = next.id;
     open(next);
   }
 
   function keydown(event: KeyboardEvent) {
+    if (zoomKey(event)) return;
     const target = event.target instanceof Element ? event.target : null;
+    // Alt+Tab (and Ctrl+Tab) change the tab, Shift goes back. Windows keeps Alt+Tab for itself,
+    // so there Ctrl+Tab is the one that reaches the app.
+    if (
+      event.key === "Tab" &&
+      (event.altKey || event.ctrlKey) &&
+      !(event.altKey && event.ctrlKey) &&
+      !event.metaKey &&
+      screen === "reviews" &&
+      view === "tabs"
+    ) {
+      event.preventDefault();
+      nextTab(event.shiftKey ? -1 : 1);
+      return;
+    }
     if (
       event.ctrlKey ||
       event.metaKey ||
@@ -120,6 +138,49 @@
     }
     if (event.key === "t") nextTab();
   }
+
+  $effect(() => {
+    applyCodeFont(settings);
+  });
+
+  let zoomSave: ReturnType<typeof setTimeout> | undefined;
+  /** Ctrl +/-/0 and Ctrl+wheel change the code size; the setting is saved after a pause. */
+  function zoom(size: number) {
+    const next = clampSize(size);
+    if (next === codeFont.size) return;
+    codeFont.size = next;
+    clearTimeout(zoomSave);
+    zoomSave = setTimeout(async () => {
+      if (!settings) return;
+      try {
+        const saved = { ...settings, code_font_size: next };
+        await saveSettings(saved);
+        settings = saved;
+      } catch (e) {
+        error = String(e);
+      }
+    }, 400);
+  }
+
+  function zoomKey(event: KeyboardEvent): boolean {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+    if (event.key === "+" || event.key === "=") zoom(codeFont.size + 1);
+    else if (event.key === "-" || event.key === "_") zoom(codeFont.size - 1);
+    else if (event.key === "0") zoom(12);
+    else return false;
+    event.preventDefault();
+    return true;
+  }
+
+  $effect(() => {
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return;
+      event.preventDefault();
+      zoom(codeFont.size + (event.deltaY < 0 ? 1 : -1));
+    };
+    window.addEventListener("wheel", wheel, { passive: false });
+    return () => window.removeEventListener("wheel", wheel);
+  });
 
   $effect(() => {
     document.documentElement.dataset.theme = settings?.theme ?? "system";
@@ -145,31 +206,6 @@
     const unlisten = onReviewsChanged(refresh);
     return () => void unlisten.then((stop) => stop());
   });
-
-  function sourceBadge(source: Source): string {
-    switch (source.kind) {
-      case "pr":
-        return m.source_pr({ number: source.number });
-      case "branch":
-        return m.source_branch();
-      case "worktree":
-        return m.source_worktree();
-      case "range":
-        return m.source_range();
-      case "uncommitted":
-        return m.source_uncommitted();
-    }
-  }
-
-  const stateLabels: Record<string, () => string> = {
-    unread: m.state_unread,
-    in_review: m.state_in_review,
-    reviewed: m.state_reviewed,
-    merged: m.state_merged,
-    reverted: m.state_reverted,
-    closed: m.state_closed,
-    sent_back: m.state_sent_back,
-  };
 </script>
 
 <svelte:window onfocus={focused} onkeydown={keydown} />
@@ -188,6 +224,8 @@
         screen = "reviews";
       }}
     />
+  {:else if screen === "about"}
+    <About onclose={() => (screen = "reviews")} />
   {:else if screen === "settings" && settings}
     <Settings
       {settings}
@@ -196,7 +234,45 @@
       onclose={() => (screen = "reviews")}
     />
   {:else}
+  {@const showTabs =
+    !(view === "list" && shown.length) && !(hits && shown.length === 0) && !!selected && shown.length > 0}
   <div class="top">
+    {#if !showTabs}
+    <span class="brand">
+      <!-- Placeholder logo: replace the SVG with the real mark. -->
+      <svg class="logo" viewBox="0 0 28 28" width="28" height="28" role="img" aria-label="Logo">
+        <rect width="28" height="28" rx="7" fill="var(--accent)" />
+        <path d="M8 19 14 9l6 10z" fill="none" stroke="var(--on-accent)" stroke-width="2" stroke-linejoin="round" />
+      </svg>
+      <strong>{m.app_name()}</strong>
+    </span>
+    {/if}
+    {#if showTabs}
+    <div class="tabs" role="tablist" aria-label={m.inbox()}>
+      {#each shown as review (review.id)}
+        <button
+          role="tab"
+          aria-selected={review.id === selected.id}
+          onclick={() => {
+            selectedId = review.id;
+            open(review);
+          }}
+        >
+          <span class="dot" class:on={review.state === "unread"} aria-hidden="true"></span>
+          <span class="title">
+            <span class="repo">{repoName(review.repo)} ·</span>
+            {review.title}
+          </span>
+          {#if review.significant}
+            <span class="count" title={m.progress({ viewed: review.viewed, total: review.significant })}>
+              {review.viewed}/{review.significant}
+            </span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+    {/if}
+    <span class="spacer"></span>
     {#if archive}
       <input
         type="search"
@@ -205,14 +281,16 @@
         bind:value={query}
       />
     {/if}
-    <span class="switch">
-      <button class="plain" aria-pressed={view === "tabs"} onclick={() => (view = "tabs")}>
-        {m.view_tabs()}
-      </button>
-      <button class="plain" aria-pressed={view === "list"} onclick={() => (view = "list")}>
-        {m.view_list()}
-      </button>
-    </span>
+    <button
+      class="plain icon"
+      aria-label={view === "tabs" ? m.view_list() : m.view_tabs()}
+      title={view === "tabs" ? m.view_list() : m.view_tabs()}
+      onclick={() => (view = view === "tabs" ? "list" : "tabs")}
+    >
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M3 5h14M3 10h14M3 15h14" />
+      </svg>
+    </button>
     {#if archived || archive}
       <button class="plain archive" aria-pressed={archive} onclick={toggleArchive}>
         {m.archive({ count: archived })}
@@ -225,8 +303,30 @@
         title={m.problems_icon()}
         onclick={() => (showProblems = !showProblems)}>⚠</button>
     {/if}
+    <button
+      class="plain icon"
+      aria-label={m.about()}
+      title={m.about()}
+      onclick={() => (screen = "about")}
+    >
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5" />
+        <circle cx="12" cy="7.8" r="0.6" fill="currentColor" />
+      </svg>
+    </button>
     {#if settings}
-      <button class="plain" onclick={() => (screen = "settings")}>{m.settings()}</button>
+      <button
+        class="plain icon"
+        aria-label={m.settings()}
+        title={m.settings()}
+        onclick={() => (screen = "settings")}
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      </button>
     {/if}
   </div>
   {#if showProblems}
@@ -281,34 +381,6 @@
   {:else if hits && shown.length === 0}
     <p class="empty-search">{m.search_none()}</p>
   {:else if selected && shown.length}
-    <div class="tabs" role="tablist" aria-label={m.inbox()}>
-      {#each shown as review (review.id)}
-        <button
-          role="tab"
-          aria-selected={review.id === selected.id}
-          onclick={() => {
-            selectedId = review.id;
-            open(review);
-          }}
-        >
-          <span class="repo">
-            {#if review.state === "unread"}<span class="unread" aria-hidden="true">●</span>{/if}
-            {repoName(review.repo)}
-          </span>
-          <span class="title">{review.title}</span>
-          <span class="badges">
-            <span class="badge">{sourceBadge(review.source)}</span>
-            <span class="badge">{stateLabels[review.state]?.() ?? review.state}</span>
-            {#if review.significant}
-              <span title={m.progress({ viewed: review.viewed, total: review.significant })}>
-                {review.viewed} / {review.significant}
-              </span>
-            {/if}
-          </span>
-        </button>
-      {/each}
-    </div>
-
     {#key selected.id}
       <ReviewPane review={selected} onviewed={refresh} />
     {/key}
@@ -324,7 +396,52 @@
 <style>
   :global(body) {
     margin: 0;
-    font: 14px/1.4 system-ui, sans-serif;
+    font: 14px/1.45 Inter, system-ui, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  /* Shared look: soft surfaces, thin borders, rounded controls. `:where` keeps these easy to
+     override in a component. */
+  :global(:where(button)) {
+    padding: 6px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  :global(:where(button:hover:not(:disabled))) {
+    background: var(--hover);
+  }
+  :global(:where(button:disabled)) {
+    opacity: 0.45;
+    cursor: default;
+  }
+  :global(:where(input:not([type="checkbox"]):not([type="radio"]), select, textarea)) {
+    padding: 5px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: inherit;
+    font: inherit;
+  }
+  :global(:where(input[type="checkbox"], input[type="radio"], progress)) {
+    accent-color: var(--accent);
+  }
+  :global(:where(dialog)) {
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--bg);
+    color: var(--text);
+  }
+  :global(:where(dialog)::backdrop) {
+    background: #0008;
+  }
+  :global(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
 
   /* Themes: `data-theme` is set on <html> from the settings; the diff colours follow them. */
@@ -335,6 +452,15 @@
     --warn: #9a6700;
     --accent: #3a72b0;
     --on-accent: #fff;
+    --bg: light-dark(#ffffff, #0e1014);
+    --surface: light-dark(#f6f8fa, #151820);
+    --surface-2: light-dark(#eef1f5, #1b1f29);
+    --border: light-dark(#e1e5ea, #232832);
+    --border-strong: light-dark(#cdd3db, #343b48);
+    --hover: light-dark(#e9edf2, #20242e);
+    --text: light-dark(#1b1f24, #e8eaee);
+    --muted: light-dark(#5d6775, #8d95a3);
+    --radius: 8px;
     --add-mark: rgba(51, 153, 51, 0.55);
     --del-mark: rgba(204, 51, 51, 0.55);
     --add-line: rgba(51, 153, 51, 0.1);
@@ -350,14 +476,15 @@
     --link: #58a6ff;
     --danger: #ff7b72;
     --warn: #d4a72c;
-    --accent: #2f5f9e;
+    --accent: #5b8cff;
+    --on-accent: #fff;
   }
   @media (prefers-color-scheme: dark) {
     :global(:root[data-theme="system"]) {
       --link: #58a6ff;
       --danger: #ff7b72;
       --warn: #d4a72c;
-      --accent: #2f5f9e;
+      --accent: #5b8cff;
     }
   }
   :global(:root[data-theme="high_contrast"]) {
@@ -367,6 +494,14 @@
     --warn: #f2cc60;
     --accent: #71b7ff;
     --on-accent: #000;
+    --bg: #000;
+    --surface: #0d0d0d;
+    --surface-2: #1a1a1a;
+    --border: #5c5c5c;
+    --border-strong: #8a8a8a;
+    --hover: #262626;
+    --text: #fff;
+    --muted: #c4c4c4;
     --add-mark: rgba(51, 153, 51, 0.9);
     --del-mark: rgba(204, 51, 51, 0.9);
     --add-line: rgba(51, 153, 51, 0.25);
@@ -387,56 +522,112 @@
 
   .tabs {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: 8px;
     overflow-x: auto;
-    border-bottom: 1px solid #8886;
   }
 
-  button {
+  .tabs button {
     display: flex;
-    flex-direction: column;
-    flex: 0 0 220px;
-    padding: 6px 10px;
-    border: 0;
-    border-right: 1px solid #8884;
+    align-items: center;
+    gap: 10px;
+    flex: 0 1 480px;
+    min-width: 0;
+    padding: 7px 14px;
+    border: 1px solid transparent;
+    border-radius: 6px;
     background: none;
-    color: inherit;
-    font: inherit;
+    color: var(--muted);
     text-align: left;
-    cursor: pointer;
   }
 
-  button[aria-selected="true"] {
-    background: #8883;
+  .tabs .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 10%;
+    background: var(--border-strong);
+  }
+
+  .tabs .dot.on {
+    background: var(--accent);
+  }
+
+  .tabs .title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .tabs .count {
+    flex: none;
+    font-size: 12px;
+  }
+
+  .tabs button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--accent) 16%, var(--bg));
+    border-color: var(--accent);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 1px 6px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  .tabs button[aria-selected="true"] .dot {
+    background: var(--accent);
+  }
+
+  .tabs button[aria-selected="false"]:hover {
+    background: var(--surface);
   }
 
   .top {
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: flex-start;
     gap: 6px;
-    padding: 2px 10px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: 12px;
+    font-size: 16px;
   }
 
   .top input[type="search"] {
-    margin-right: auto;
+    width: 240px;
   }
 
   button.plain {
     flex: none;
-    padding: 2px 10px;
+    padding: 4px 12px;
     border: 0;
-    font-size: 12px;
+    background: none;
+    color: var(--muted);
+    font-size: 13px;
   }
 
   button.plain[aria-pressed="true"] {
-    background: #8883;
+    background: var(--surface-2);
+    color: var(--text);
   }
 
-  .switch {
-    display: flex;
+  button.plain.icon {
+    padding: 6px;
+    border-radius: 8px;
   }
+
 
   .list {
     width: 100%;
@@ -448,7 +639,7 @@
   .list td {
     padding: 4px 10px;
     text-align: left;
-    border-bottom: 1px solid #8884;
+    border-bottom: 1px solid var(--border);
   }
 
   .list tbody tr {
@@ -456,7 +647,7 @@
   }
 
   .list tr.current {
-    background: #8883;
+    background: var(--hover);
   }
 
   .empty-search {
@@ -471,24 +662,8 @@
   }
 
   .repo,
-  .badges {
-    font-size: 12px;
-    opacity: 0.7;
-  }
-
-  .badges {
-    display: flex;
-    gap: 6px;
-  }
-
-  .badge {
-    border: 1px solid #8886;
-    border-radius: 4px;
-    padding: 0 4px;
-  }
-
   .unread {
-    color: #0969da;
+    color: var(--accent);
   }
 
   .empty,
@@ -512,6 +687,7 @@
     margin: 4px 0;
     padding: 6px 10px;
     border: 1px solid var(--danger);
+    border-radius: var(--radius);
   }
   .problems p {
     margin: 4px 0;

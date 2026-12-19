@@ -194,7 +194,7 @@
     max-height: 50vh;
     overflow: auto;
     padding: 0 20px;
-    border-top: 2px solid #bf8700;
+    border-top: 2px solid var(--warn);
   }
 
   .title {
@@ -204,7 +204,7 @@
   fieldset {
     margin: 0 0 8px;
     padding: 4px 8px;
-    border: 1px solid #8884;
+    border: 1px solid var(--border);
   }
 
   label {
@@ -224,15 +224,15 @@
     margin: 0 0 8px;
     padding: 4px 6px;
     overflow: auto;
-    background: #8882;
+    background: var(--surface-2);
     font: 12px ui-monospace, monospace;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
 
   button {
-    border: 1px solid #8886;
-    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
     background: none;
     color: inherit;
     font: inherit;
@@ -250,6 +250,6 @@
   }
 
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 </style>

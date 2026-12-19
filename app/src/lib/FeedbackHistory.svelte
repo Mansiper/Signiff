@@ -92,7 +92,7 @@
   }
 
   .state.pending {
-    color: #9a6700;
+    color: var(--warn);
   }
 
   .muted {
@@ -100,6 +100,6 @@
   }
 
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 </style>
