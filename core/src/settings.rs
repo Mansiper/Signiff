@@ -16,6 +16,18 @@ pub enum WhenAppClosed {
     Wait,
 }
 
+/// The colour theme of the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    /// Follow the operating system (light or dark).
+    #[default]
+    System,
+    Light,
+    Dark,
+    HighContrast,
+}
+
 /// The ways feedback can reach the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -61,6 +73,7 @@ pub struct Settings {
     /// Enabled for all repos; a repo can override it (`repos.settings_json`).
     pub feedback_channels: Channels,
     pub when_app_closed: WhenAppClosed,
+    pub theme: Theme,
     /// Extra globs of files whose indentation is never hidden as whitespace.
     pub indentation_sensitive: Vec<String>,
     /// Split instead of unified diff view.
@@ -80,6 +93,7 @@ impl Default for Settings {
         Self {
             feedback_channels: Channels::default(),
             when_app_closed: WhenAppClosed::default(),
+            theme: Theme::default(),
             indentation_sensitive: Vec::new(),
             split_view: false,
             retention_days: DEFAULT_RETENTION_DAYS,

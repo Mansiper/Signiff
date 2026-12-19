@@ -7,9 +7,12 @@ export interface Channels {
   request_changes: boolean;
 }
 
+export type Theme = "system" | "light" | "dark" | "high_contrast";
+
 export interface Settings {
   feedback_channels: Channels;
   when_app_closed: "launch" | "wait";
+  theme: Theme;
   indentation_sensitive: string[];
   split_view: boolean;
   retention_days: number;
@@ -29,12 +32,15 @@ export interface AgentInfo {
   agent: AgentId;
   mcp: McpSetup;
   global_file: string | null;
+  snippet_installed: boolean;
 }
 
 export interface Onboarding {
   agents: AgentInfo[];
   snippet: string;
   github: boolean;
+  mcp_seen: boolean;
+  clones: [string, string][];
 }
 
 export type Target = { scope: "global" } | { scope: "project"; path: string };
@@ -64,6 +70,7 @@ export const mcpSeen = (since: number) => invoke<boolean>("mcp_seen", { since })
 export const storeGithubToken = (token: string) => invoke<void>("store_github_token", { token });
 export const registerClone = (name: string, path: string) =>
   invoke<void>("register_clone", { name, path });
+export const appProblems = () => invoke<string[]>("app_problems");
 export const searchReviews = (query: string) => invoke<number[]>("search_reviews", { query });
 export const autostartEnabled = () => invoke<boolean>("autostart_enabled");
 export const setAutostart = (enabled: boolean) => invoke<void>("set_autostart", { enabled });

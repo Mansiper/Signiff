@@ -1,5 +1,6 @@
 // No console window in release builds on Windows.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Also in debug builds: a console window next to the app is never wanted.
+#![windows_subsystem = "windows"]
 
 mod commands;
 mod smoke;
@@ -138,21 +139,25 @@ fn main() {
             commands::store_github_token,
             commands::register_clone,
             commands::search_reviews,
+            commands::app_problems,
             smoke::smoke_mode,
             smoke::smoke_pass,
             set_autostart,
             autostart_enabled,
         ])
         .setup(|app| {
+            app.manage(commands::Problems::default());
             let updates = update::init(app.handle());
             tray::create(app.handle(), updates)?;
             smoke::start(app.handle());
             if let Err(error) = start_up(app.handle()) {
                 eprintln!("signiff: {error:#}");
+                commands::Problems::add(app.handle(), format!("{error:#}"));
             }
             // Without the socket the app still works; new reviews show up on focus.
             if let Err(error) = listen_for_reviews(app.handle().clone()) {
                 eprintln!("signiff: {error:#}");
+                commands::Problems::add(app.handle(), format!("{error:#}"));
             }
             if !starts_hidden(std::env::args()) {
                 show_main_window(app.handle());

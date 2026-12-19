@@ -118,6 +118,16 @@ pub fn register_clone(conn: &Connection, name: &str, path: &Path) -> Result<()> 
     set_clone(conn, &name, path)
 }
 
+/// Repositories named `owner/name` that have a registered clone, as (name, path).
+pub fn clones(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut statement = conn.prepare(
+        "SELECT remote, local_path FROM repos \
+         WHERE remote IS NOT NULL AND local_path IS NOT NULL ORDER BY remote",
+    )?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// How the user wants branches of this repo merged.
 pub fn merge_method(conn: &Connection, repo_id: i64) -> Result<MergeMethod> {
     let settings: String = conn.query_row(
@@ -217,6 +227,8 @@ mod tests {
         register_clone(&conn, "owner/name", repo.path()).unwrap();
 
         let found = local_path(&conn, &RepoRef::Remote("owner/name".into())).unwrap();
+        assert_eq!(clones(&conn).unwrap().len(), 1);
+        assert_eq!(clones(&conn).unwrap()[0].0, "owner/name");
         assert_eq!(
             found,
             PathBuf::from(normalize_path(&repo.path().to_string_lossy()))

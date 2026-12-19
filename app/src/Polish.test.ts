@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 const settings = (extra: Partial<Settings> = {}): Settings => ({
   feedback_channels: { queue: true, copy_prompt: true, pr_comment: false, request_changes: false },
   when_app_closed: "launch",
+  theme: "system" as const,
   indentation_sensitive: [],
   split_view: false,
   retention_days: 90,
@@ -33,9 +34,11 @@ function answer(replies: Record<string, unknown>) {
 }
 
 const onboarding = {
-  agents: [{ agent: "claude_code", mcp: { command: "x", config: null, config_file: null }, global_file: null }],
+  agents: [{ agent: "claude_code", mcp: { command: "x", config: null, config_file: null }, global_file: null, snippet_installed: false }],
   snippet: "s",
   github: true,
+  mcp_seen: false,
+  clones: [] as [string, string][],
 };
 const bar = {
   actions: ["mark_reviewed", "close"],
@@ -59,23 +62,36 @@ describe("first run", () => {
       list_reviews: [],
       get_settings: settings({ onboarded: false }),
       onboarding: {
-        agents: [{ agent: "claude_code", mcp: { command: "claude mcp add x", config: null, config_file: null }, global_file: "~/.claude/CLAUDE.md" }],
+        agents: [{ agent: "claude_code", mcp: { command: "claude mcp add x", config: null, config_file: null }, global_file: "~/.claude/CLAUDE.md", snippet_installed: true }],
         snippet: "## Change review",
         github: true,
+        mcp_seen: true,
+        clones: [["owner/name", "C:/code/name"]],
       },
     });
     render(App);
     expect(await screen.findByRole("heading", { name: "Set up Signiff" })).toBeTruthy();
 
-    await fireEvent.click(await screen.findByRole("checkbox", { name: "Claude Code" }));
+    // What is already set up starts ticked and is said so.
+    const claude = await screen.findByRole("checkbox", { name: /Claude Code/ });
+    await vi.waitFor(() => expect((claude as HTMLInputElement).checked).toBe(true));
+    expect(screen.getByText("(already set up)")).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Next" }));
     expect(await screen.findByText("claude mcp add x")).toBeTruthy();
+    expect(screen.getByText("An agent has already connected to Signiff on this computer.")).toBeTruthy();
     for (let i = 0; i < 3; i++) await fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await fireEvent.click(screen.getByRole("button", { name: "Finish" }));
 
     await vi.waitFor(() => expect(calls("save_settings")).toHaveLength(1));
     expect(calls("save_settings")[0][1]).toMatchObject({ settings: { onboarded: true } });
     expect(await screen.findByText("No reviews yet")).toBeTruthy();
+  });
+
+  it("shows a warning icon, and no window, when startup had a problem", async () => {
+    answer({ list_reviews: [], app_problems: ["Updates are off: bad config"] });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "Show what went wrong" }));
+    expect(await screen.findByText("Updates are off: bad config")).toBeTruthy();
   });
 
   it("does not show the wizard to someone who has finished it", async () => {
@@ -103,7 +119,7 @@ describe("first run", () => {
 
     await fireEvent.click(await screen.findByRole("button", { name: "Test connection" }));
 
-    expect(await screen.findByText("Connected.")).toBeTruthy();
+    expect(await screen.findByText(/^Connected: an agent has started Signiff/)).toBeTruthy();
     expect(calls("mcp_seen")[0][1]).toEqual({ since: 5 });
   });
 });

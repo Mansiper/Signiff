@@ -5,15 +5,21 @@ use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
 
+use crate::commands::Problems;
 use crate::tray::message;
 
 /// Registers the updater. It needs `plugins.updater` (public key and endpoints) in the Tauri
-/// config, which only release builds have: without it the app has no update menu item.
+/// config, which only release builds have: without it the app has no update menu item, and
+/// that is normal, not a problem to report. A real failure goes to the warning icon.
 pub fn init(app: &AppHandle) -> bool {
+    if !app.config().plugins.0.contains_key("updater") {
+        return false;
+    }
     match app.plugin(tauri_plugin_updater::Builder::new().build()) {
         Ok(()) => true,
         Err(error) => {
-            eprintln!("signiff: updates are off: {error}");
+            let text = fill("updates_off", &[("reason", &error.to_string())]);
+            Problems::add(app, text);
             false
         }
     }

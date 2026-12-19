@@ -100,4 +100,36 @@
     overflow: hidden;
     min-width: 0;
   }
+  /* Colours only, no underlines (like Azure DevOps): a tint for the line and a stronger one for
+     the exact words. The merge extension's own styles are shorthands, hence `!important`. */
+  .clip :global(.cm-changedLine),
+  .clip :global(.cm-inlineChangedLine),
+  .clip :global(.cm-insertedLine) {
+    background: var(--add-line) !important;
+  }
+  .clip :global(.cm-merge-a .cm-changedLine),
+  .clip :global(.cm-deletedChunk),
+  .clip :global(.cm-deletedChunk .cm-deletedLine) {
+    background: var(--del-line) !important;
+  }
+  /* The thin bar next to the line numbers. */
+  .clip :global(.cm-changedLineGutter),
+  .clip :global(.cm-inlineChangedLineGutter) {
+    background: var(--add-mark) !important;
+  }
+  .clip :global(.cm-merge-a .cm-changedLineGutter),
+  .clip :global(.cm-deletedLineGutter) {
+    background: var(--del-mark) !important;
+  }
+  .clip :global(.cm-changedText),
+  .clip :global(.cm-insertedText) {
+    background: var(--add-word) !important;
+    text-decoration: none !important;
+  }
+  .clip :global(.cm-merge-a .cm-changedText),
+  .clip :global(.cm-deletedChunk .cm-changedText),
+  .clip :global(.cm-deletedChunk .cm-deletedText) {
+    background: var(--del-word) !important;
+    text-decoration: none !important;
+  }
 </style>

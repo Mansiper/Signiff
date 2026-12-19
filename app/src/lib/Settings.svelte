@@ -72,6 +72,15 @@
       <option value="wait">{m.when_closed_wait()}</option>
     </select>
   </label>
+  <label>
+    {m.setting_theme()}
+    <select bind:value={draft.theme}>
+      <option value="system">{m.theme_system()}</option>
+      <option value="light">{m.theme_light()}</option>
+      <option value="dark">{m.theme_dark()}</option>
+      <option value="high_contrast">{m.theme_high_contrast()}</option>
+    </select>
+  </label>
   <label><input type="checkbox" bind:checked={draft.split_view} /> {m.setting_split()}</label>
   <label>
     <input type="checkbox" bind:checked={draft.notifications} />

@@ -16,7 +16,7 @@ use signiff_core::feedback::{self, Handled, Item};
 use signiff_core::notify::{self, Delivery};
 use signiff_core::pr;
 use signiff_core::publish::{
-    self, NewAnnotation, NewGroup, NewReview, Published, ReadingStep, UnknownHunks,
+    self, FileAnnotation, NewAnnotation, NewGroup, NewReview, Published, ReadingStep, UnknownHunks,
 };
 use signiff_core::repos::RepoRef;
 use signiff_core::reviews::{self, Status};
@@ -32,8 +32,10 @@ const INSTRUCTIONS: &str = "\
 Signiff collects finished work for the user to review later.
 At the start of a task call `get_feedback` and address pending feedback first, then call \
 `ack_feedback` for what you handled (or pass its ids as `feedback_ids` to `publish_review`).
-When a task is finished (including after a merge) call `get_diff`, annotate every hunk, \
-suggest a reading order from simple to complex, and call `publish_review`.";
+When a task is finished (including after a merge) annotate every changed file with \
+`file_annotations` (one note per file; add `line` or use `annotations` by hunk ID from `get_diff` \
+only for a change that needs its own note), suggest a reading order from simple to complex, and \
+call `publish_review`.";
 
 mod params {
     use super::*;
@@ -53,6 +55,12 @@ mod params {
         pub repo: String,
         pub source: SourceSpec,
         pub task: Task,
+        /// One note per changed file (the usual way): no hunk IDs, no `get_diff` needed. Add a
+        /// `line` to note only the hunk that holds it. These fill every hunk that `annotations`
+        /// does not name; `annotations` (by `hunk_id`) beat `line`, which beats the whole file.
+        #[serde(default)]
+        pub file_annotations: Vec<FileAnnotation>,
+        /// By hunk ID (from `get_diff`), only for a hunk that needs its own note.
         #[serde(default)]
         pub annotations: Vec<NewAnnotation>,
         /// Collapse one refactor spread over many hunks into one line.
@@ -140,6 +148,7 @@ impl SigniffServer {
             link: input.task.link,
             agent_name: input.agent.map(|agent| agent.name),
             annotations: input.annotations,
+            file_annotations: input.file_annotations,
             groups: input.groups,
             reading_order: input.reading_order,
             merged_by_agent: input.merged_by_agent,
