@@ -29,6 +29,8 @@ pub struct NewReview {
     pub link: Option<String>,
     pub agent_name: Option<String>,
     pub annotations: Vec<NewAnnotation>,
+    /// Annotations by file (or by line): the usual way, no hunk IDs needed.
+    pub file_annotations: Vec<FileAnnotation>,
     pub groups: Vec<NewGroup>,
     pub reading_order: Vec<ReadingStep>,
     pub merged_by_agent: bool,
@@ -39,7 +41,9 @@ pub struct NewReview {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
+    /// Changes behaviour: needs a short `what` and a `why`.
     Significant,
+    /// No behaviour change: `what` exactly was done.
     Refactor,
 }
 
@@ -62,6 +66,23 @@ impl Kind {
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 pub struct NewAnnotation {
     pub hunk_id: String,
+    pub kind: Kind,
+    /// What changed.
+    pub what: String,
+    /// Required for `significant`; must not repeat `what`.
+    pub why: Option<String>,
+}
+
+/// An annotation for a whole file, or for the hunk that holds one line of it. It needs no hunk
+/// ID, so the agent does not have to read the diff. For a hunk, an annotation by `hunk_id` beats
+/// one by `line`, which beats one for the whole file.
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct FileAnnotation {
+    /// Path as in the diff.
+    pub path: String,
+    /// A line (of the new file, or of the old one for removed lines): only the hunk with it.
+    /// Without it, every hunk of the file that has no more specific annotation.
+    pub line: Option<u32>,
     pub kind: Kind,
     /// What changed.
     pub what: String,
@@ -200,6 +221,8 @@ fn save(
     let git = git::open(&path)?;
     let snapshot = source.diff_source()?.snapshot(&git)?;
     let files = diff::compute(&git, snapshot, sensitive_globs)?;
+    let expanded = expand_file_annotations(review, &files)?;
+    let review = &expanded;
     let mut warnings = check_against_diff(review, &files)?;
     // A pull request that is merged is reviewed as what the merge brought in.
     let merged_by_agent = review.merged_by_agent
@@ -333,6 +356,55 @@ fn address_feedback(
         .collect())
 }
 
+/// Turns annotations by file or line into annotations by hunk, for the hunks the agent did not
+/// annotate by ID (and, for a whole file, not by line either).
+fn expand_file_annotations(review: &NewReview, files: &[FileDiff]) -> Result<NewReview> {
+    let mut out = review.clone();
+    out.file_annotations.clear();
+    let mut taken: HashSet<String> = review
+        .annotations
+        .iter()
+        .map(|a| a.hunk_id.clone())
+        .collect();
+    let find = |path: &str| -> Result<&FileDiff> {
+        files.iter().find(|f| f.path == path).with_context(|| {
+            let valid: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+            format!(
+                "`file_annotations` names a file that is not in the diff: {path} (files: {})",
+                valid.join(", ")
+            )
+        })
+    };
+    let annotation = |hunk_id: &str, a: &FileAnnotation| NewAnnotation {
+        hunk_id: hunk_id.to_owned(),
+        kind: a.kind,
+        what: a.what.clone(),
+        why: a.why.clone(),
+    };
+    for a in review.file_annotations.iter().filter(|a| a.line.is_some()) {
+        let line = a.line.unwrap_or_default();
+        let file = find(&a.path)?;
+        let inside = |start: u32, count: u32| start <= line && line < start + count;
+        let hunk = file
+            .hunks
+            .iter()
+            .find(|h| inside(h.new_start, h.new_lines))
+            .or_else(|| file.hunks.iter().find(|h| inside(h.old_start, h.old_lines)))
+            .with_context(|| format!("no hunk of {} holds line {line}", a.path))?;
+        if taken.insert(hunk.id.clone()) {
+            out.annotations.push(annotation(&hunk.id, a));
+        }
+    }
+    for a in review.file_annotations.iter().filter(|a| a.line.is_none()) {
+        for hunk in &find(&a.path)?.hunks {
+            if taken.insert(hunk.id.clone()) {
+                out.annotations.push(annotation(&hunk.id, a));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// What can be rejected without looking at the diff.
 fn validate_text(review: &NewReview) -> Result<()> {
     // Case, spacing and punctuation do not make `why` say something new.
@@ -342,6 +414,28 @@ fn validate_text(review: &NewReview) -> Result<()> {
             .flat_map(char::to_lowercase)
             .collect()
     };
+    let mut seen_files = HashSet::new();
+    for a in &review.file_annotations {
+        let name = match a.line {
+            Some(line) => format!("{}:{line}", a.path),
+            None => a.path.clone(),
+        };
+        if !seen_files.insert((&a.path, a.line)) {
+            bail!("{name} is annotated twice");
+        }
+        if a.what.trim().is_empty() {
+            bail!("`what` is required ({name})");
+        }
+        if a.kind == Kind::Significant {
+            let why = a.why.as_deref().unwrap_or_default();
+            if why.trim().is_empty() {
+                bail!("`why` is required for a significant change ({name})");
+            }
+            if meaning(why) == meaning(&a.what) {
+                bail!("`why` must not repeat `what` ({name})");
+            }
+        }
+    }
     let mut seen = HashSet::new();
     for annotation in &review.annotations {
         let id = &annotation.hunk_id;
@@ -847,6 +941,97 @@ mod tests {
                 .find_reference(&format!("refs/signiff/keep/{}/1/head", published.review_id))
                 .is_ok()
         );
+    }
+
+    fn file_note(path: &str, line: Option<u32>, what: &str) -> FileAnnotation {
+        FileAnnotation {
+            path: path.into(),
+            line,
+            kind: Kind::Significant,
+            what: what.into(),
+            why: Some("The task asked for it".into()),
+        }
+    }
+
+    #[test]
+    fn a_note_for_a_file_covers_its_hunks_and_a_hunk_note_wins() {
+        let mut setup = setup();
+        let ids = setup.ids();
+        let mut review = setup.review(vec![refactor(&ids[0])]);
+        review.file_annotations = vec![
+            file_note("a.txt", None, "Second line of a"),
+            file_note("b.txt", None, "Second line of b"),
+        ];
+
+        let published = setup.publish(&review).unwrap();
+
+        assert_eq!(published.coverage.annotated, 2);
+        let kinds: Vec<String> = setup
+            .conn
+            .prepare("SELECT hunk_id, kind FROM annotations ORDER BY hunk_id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(kinds.len(), 2);
+        assert!(
+            kinds.contains(&"refactor".to_owned()),
+            "the hunk's own note stays"
+        );
+        assert!(
+            kinds.contains(&"significant".to_owned()),
+            "the file's note fills the other"
+        );
+    }
+
+    #[test]
+    fn a_note_with_a_line_beats_the_note_for_the_file() {
+        let mut setup = setup();
+        let mut review = setup.review(Vec::new());
+        review.file_annotations = vec![
+            file_note("a.txt", None, "Whole file"),
+            file_note("a.txt", Some(2), "Only this line"),
+            file_note("b.txt", None, "Whole file"),
+        ];
+
+        setup.publish(&review).unwrap();
+
+        let what: String = setup
+            .conn
+            .query_row(
+                "SELECT what FROM annotations WHERE what = 'Only this line'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(what, "Only this line");
+        let count: i64 = setup
+            .conn
+            .query_row("SELECT COUNT(*) FROM annotations", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn a_note_for_an_unknown_file_or_line_is_rejected() {
+        let mut setup = setup();
+        let mut review = setup.review(Vec::new());
+        review.file_annotations = vec![file_note("nope.txt", None, "Missing")];
+        let error = setup.publish(&review).unwrap_err().to_string();
+        assert!(
+            error.contains("nope.txt") && error.contains("a.txt"),
+            "{error}"
+        );
+
+        review.file_annotations = vec![file_note("a.txt", Some(39), "Far away")];
+        assert!(setup.publish(&review).is_err());
+
+        review.file_annotations = vec![
+            file_note("a.txt", None, "Once"),
+            file_note("a.txt", None, "Twice"),
+        ];
+        assert!(setup.publish(&review).is_err());
     }
 
     #[test]

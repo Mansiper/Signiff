@@ -35,10 +35,16 @@ pub fn set_unread(app: &AppHandle, unread: usize) {
     let _ = tray.set_title((unread > 0).then(|| unread.to_string()));
 }
 
-pub fn create(app: &AppHandle) -> Result<()> {
+/// `updates`: the updater is configured, so the menu offers it.
+pub fn create(app: &AppHandle, updates: bool) -> Result<()> {
     let open = MenuItem::with_id(app, "open", message("tray_open")?, true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", message("tray_quit")?, true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let update = MenuItem::with_id(app, "update", message("tray_update")?, true, None::<&str>)?;
+    let menu = if updates {
+        Menu::with_items(app, &[&open, &update, &quit])?
+    } else {
+        Menu::with_items(app, &[&open, &quit])?
+    };
 
     TrayIconBuilder::with_id(ID)
         .icon(app.default_window_icon().context("no app icon")?.clone())
@@ -47,6 +53,7 @@ pub fn create(app: &AppHandle) -> Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main_window(app),
+            "update" => crate::update::check(app.clone()),
             "quit" => app.exit(0),
             _ => {}
         })
@@ -70,7 +77,14 @@ mod tests {
 
     #[test]
     fn tray_labels_are_in_the_catalog() {
-        for key in ["app_name", "tray_open", "tray_quit", "notification_title"] {
+        for key in [
+            "app_name",
+            "tray_open",
+            "tray_quit",
+            "tray_update",
+            "update_none",
+            "notification_title",
+        ] {
             assert!(!message(key).unwrap().is_empty());
         }
     }

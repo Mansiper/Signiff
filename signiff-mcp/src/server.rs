@@ -16,7 +16,7 @@ use signiff_core::feedback::{self, Handled, Item};
 use signiff_core::notify::{self, Delivery};
 use signiff_core::pr;
 use signiff_core::publish::{
-    self, NewAnnotation, NewGroup, NewReview, Published, ReadingStep, UnknownHunks,
+    self, FileAnnotation, NewAnnotation, NewGroup, NewReview, Published, ReadingStep, UnknownHunks,
 };
 use signiff_core::repos::RepoRef;
 use signiff_core::reviews::{self, Status};
@@ -32,8 +32,15 @@ const INSTRUCTIONS: &str = "\
 Signiff collects finished work for the user to review later.
 At the start of a task call `get_feedback` and address pending feedback first, then call \
 `ack_feedback` for what you handled (or pass its ids as `feedback_ids` to `publish_review`).
-When a task is finished (including after a merge) call `get_diff`, annotate every hunk, \
-suggest a reading order from simple to complex, and call `publish_review`.";
+When a task is finished (including after a merge) call `publish_review` with:
+- `task`: the title and 1-3 sentences on what the task was and why.
+- `file_annotations`: one note for every changed file (`git diff --stat` lists them); no \
+`get_diff` needed. `significant` = changes behaviour: a short `what` and a `why`. `refactor` = no \
+behaviour change: what exactly was done. A change that needs its own note: add `line`, or use \
+`annotations` by hunk ID from `get_diff`. Do not skip hunks; if unsure use `significant`. For test \
+files a short, general `what` is enough, unless the task itself was about tests.
+- `reading_order`: steps from the simplest, foundational changes (new types, schemas) to the most \
+complex logic, so the reviewer understands the lower layers first.";
 
 mod params {
     use super::*;
@@ -53,12 +60,22 @@ mod params {
         pub repo: String,
         pub source: SourceSpec,
         pub task: Task,
+        /// One note for every changed file (the usual way): no hunk IDs, no `get_diff` needed.
+        /// `significant` changes behaviour (`what` and `why`), `refactor` does not (`what` was
+        /// done). Do not skip files; if unsure use `significant`. Test files: a short, general
+        /// `what`. Add a
+        /// `line` to note only the hunk that holds it. These fill every hunk that `annotations`
+        /// does not name; `annotations` (by `hunk_id`) beat `line`, which beats the whole file.
+        #[serde(default)]
+        pub file_annotations: Vec<FileAnnotation>,
+        /// By hunk ID (from `get_diff`), only for a hunk that needs its own note.
         #[serde(default)]
         pub annotations: Vec<NewAnnotation>,
         /// Collapse one refactor spread over many hunks into one line.
         #[serde(default)]
         pub groups: Vec<NewGroup>,
-        /// Steps from foundational changes to the most complex logic.
+        /// Steps from the simplest, foundational changes (new types, schemas) to the most complex
+        /// logic, so the reviewer understands the lower layers first. Each step names its files.
         #[serde(default)]
         pub reading_order: Vec<ReadingStep>,
         pub agent: Option<Agent>,
@@ -140,6 +157,7 @@ impl SigniffServer {
             link: input.task.link,
             agent_name: input.agent.map(|agent| agent.name),
             annotations: input.annotations,
+            file_annotations: input.file_annotations,
             groups: input.groups,
             reading_order: input.reading_order,
             merged_by_agent: input.merged_by_agent,

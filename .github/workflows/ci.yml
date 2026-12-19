@@ -1,0 +1,93 @@
+name: CI
+
+# Tests, unsigned packages for all three platforms and a smoke test of each build.
+# Nothing is published: packages are kept as workflow artifacts only.
+on:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: ""
+            args: ""
+            release-dir: target/release
+          - name: macOS (universal)
+            os: macos-latest
+            target: universal-apple-darwin
+            args: --target universal-apple-darwin
+            release-dir: target/universal-apple-darwin/release
+          - name: Linux
+            os: ubuntu-22.04
+            target: ""
+            args: ""
+            release-dir: target/release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          target: ${{ matrix.target }}
+          mac-targets: ${{ matrix.target == 'universal-apple-darwin' }}
+
+      - name: Rust format, lints, tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+      - name: UI checks and tests
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: |
+          npm run check
+          npm test
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          NO_STRIP: "true" # linuxdeploy cannot strip some libraries on ubuntu-22.04
+        with:
+          projectPath: app
+          args: --config src-tauri/tauri.sidecar.conf.json ${{ matrix.args }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signiff-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            ${{ matrix.release-dir }}/bundle/msi/*.msi
+            ${{ matrix.release-dir }}/bundle/nsis/*.exe
+            ${{ matrix.release-dir }}/bundle/dmg/*.dmg
+            ${{ matrix.release-dir }}/bundle/appimage/*.AppImage
+            ${{ matrix.release-dir }}/bundle/deb/*.deb
+
+      - name: Smoke test (window opens, a published review renders)
+        if: runner.os != 'Linux'
+        shell: bash
+        working-directory: app
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          node scripts/smoke.mjs "../${{ matrix.release-dir }}/signiff$ext" "../${{ matrix.release-dir }}/signiff-mcp$ext"
+      - name: Smoke test (Linux, under a virtual display)
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: xvfb-run -a node scripts/smoke.mjs ../target/release/signiff ../target/release/signiff-mcp
+      - name: Smoke test (the AppImage itself)
+        if: runner.os == 'Linux'
+        working-directory: app
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1" # runners have no FUSE
+        run: |
+          image=$(ls ../target/release/bundle/appimage/*.AppImage)
+          chmod +x "$image"
+          xvfb-run -a node scripts/smoke.mjs "$image" ../target/release/signiff-mcp

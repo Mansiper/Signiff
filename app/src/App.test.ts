@@ -52,9 +52,9 @@ describe("inbox", () => {
     render(App);
     const tab = await screen.findByRole("tab");
 
-    expect(tab.textContent).toContain("branch");
-    expect(tab.textContent).toContain("unread");
-    expect(tab.textContent).toContain("7 / 12");
+    expect(tab.textContent).toContain("7/12");
+    expect(screen.getAllByText("branch").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("unread").length).toBeGreaterThan(0);
     await fireEvent.click(tab);
 
     expect(tauri.invoke).toHaveBeenCalledWith("mark_opened", { reviewId: 1 });
@@ -157,9 +157,40 @@ describe("review", () => {
     await open(12, { reading_order: [step] });
 
     expect(screen.getByRole("button", { name: "Reading order" }).ariaPressed).toBe("true");
-    expect(screen.getByRole("heading", { level: 3, name: "1. New entity" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: /1\s*New entity/ })).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Directory tree" }));
     expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+  });
+
+  it("reads one step at a time when By steps is chosen", async () => {
+    const steps = [
+      { title: "First", note: null, files: ["src/b.rs"], hunk_ids: [] },
+      { title: "Second", note: null, files: ["src/a.rs"], hunk_ids: [] },
+    ];
+    await open(15, { reading_order: steps });
+
+    await fireEvent.click(screen.getByRole("button", { name: "By steps" }));
+    expect(screen.getByText("Step 1 of 3")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Previous" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Next step" }));
+    expect(screen.getByText("Step 2 of 3")).toBeTruthy();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Full" }));
+    expect(screen.queryByText("Step 2 of 3")).toBeNull();
+  });
+
+  it("shows only one kind of hunk on Alt+click, and all again on a second one", async () => {
+    await open(16);
+    const refactor = screen.getByRole("button", { name: /^Refactor/ });
+    const significant = screen.getByRole("button", { name: /^Significant/ });
+
+    await fireEvent.click(refactor, { altKey: true });
+    expect(refactor.ariaPressed).toBe("true");
+    expect(significant.ariaPressed).toBe("false");
+
+    await fireEvent.click(refactor, { altKey: true });
+    expect(significant.ariaPressed).toBe("true");
   });
 
   it("saves a viewed mark and counts it", async () => {
@@ -227,7 +258,7 @@ describe("review", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Show changes" }));
 
     expect(await screen.findByText("Changes since revision 1")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "src/c.rs" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /src\/c\.rs/ })).toBeTruthy();
     expect(screen.queryByText("no explanation")).toBeNull();
   });
 });

@@ -1,1 +1,94 @@
 # Signiff
+
+A desktop app for reviewing what your coding agent changed. The agent publishes a review
+(a diff with the task, its reasoning and per-hunk annotations) through an MCP server; the
+review shows up as a tab in Signiff, where you read it, merge, revert or send comments back.
+
+It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
+[`docs/PLAN.md`](docs/PLAN.md) in the owner's checkout.
+
+## Using it
+
+- **Reading a review:** the header shows the task, its source and state. *Full* shows every step
+  one after another, *By steps* shows one step at a time (Alt+←/→ or **Next step**). The left
+  list follows the agent's reading order or the directory tree, with one dot per hunk. Every
+  hunk has its own **Comment** and **Viewed**.
+- **Filters:** Significant / Refactor / Unexplained hide a kind of hunk; Alt+click shows only
+  that kind.
+- **Actions:** *Send back to agent*, *Mark reviewed* and *Commit* / *Merge* are in the header;
+  the rest (discard, revert, close, undo, history) are under **⋯**.
+- **Keys:** `j`/`k` next/previous significant hunk, `n` next step, `t` next tab, `v` viewed,
+  `r` mark reviewed, Alt+Tab / Alt+Shift+Tab (Ctrl+Tab on Windows) next / previous tab, `Esc` closes Settings, the revision comparison and menus. Hover a button
+  to see its key.
+- **Settings** (gear): theme (system, light, dark, high contrast), split or unified diffs, code
+  font (name, size, ligatures; Ctrl +/−/0 or Ctrl+wheel change the size), notifications,
+  autostart, retention and the feedback channels.
+- **About** (the *i* icon): project and support links.
+
+## Install
+
+Download a package from the [releases](https://github.com/Mansiper/Signiff/releases):
+
+| Platform | Package |
+| --- | --- |
+| Windows | `.msi` or NSIS `.exe` (installs WebView2 if it is missing) |
+| macOS | `.dmg` (universal: Apple silicon and Intel) |
+| Linux | `.AppImage` or `.deb` |
+
+Builds are signed only when the maintainer has signing certificates; otherwise Windows
+SmartScreen and macOS Gatekeeper warn on first start. The app updates itself: the tray menu
+has **Check for updates**.
+
+Then open Signiff; the first-run wizard connects your agent (Claude Code, Cursor, …) to
+`signiff-mcp`, which is installed next to the app. An AppImage keeps a copy of `signiff-mcp`
+in its data directory (`appimage/`), because the AppImage itself is only mounted while the app
+runs.
+
+`signiff-mcp` works without the app and without a desktop session: it stores the review, and
+starts the app in the tray (or waits, per setting) so you can see it.
+
+## Build from source
+
+Needs Rust (stable), Node 22 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
+(on Linux: WebKitGTK 4.1, `libappindicator3`, `librsvg2`, `patchelf`).
+
+```sh
+cargo test --workspace                        # Rust
+cd app && npm ci && npm test && npm run check # UI
+npm run tauri build -- --debug --no-bundle    # app binary (a plain `cargo build` loads the Vite dev server)
+```
+
+Packages, as CI builds them:
+
+```sh
+cd app
+node scripts/sidecar.mjs                      # builds signiff-mcp into src-tauri/binaries/
+npm run tauri build -- --config src-tauri/tauri.sidecar.conf.json
+node scripts/smoke.mjs ../target/release/signiff ../target/release/signiff-mcp
+```
+
+`smoke.mjs` publishes a review through the real `signiff-mcp`, starts the real app on the same
+data directory and passes when the window has drawn that review (use `xvfb-run` on a Linux
+machine without a display).
+
+## Releasing (maintainer)
+
+1. Once: `npm run tauri signer generate -- -w ~/.tauri/signiff.key`. Put the **public** key into
+   `app/src-tauri/tauri.updater.conf.json`; add the private key as the secrets
+   `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+2. Optional signing secrets are listed at the top of `.github/workflows/release.yml`.
+3. Set the same version in `Cargo.toml`, `app/package.json` and `tauri.conf.json`, then push a
+   tag `vX.Y.Z`. The workflow creates a **draft** release with the installers and `latest.json`;
+   publish it by hand.
+
+Pull requests run `.github/workflows/ci.yml`: tests, unsigned packages for the three platforms
+(kept as workflow artifacts) and the smoke test of each.
+
+## Support
+
+Signiff is free. If it saves you time, you can [buy me a coffee](https://buymeacoffee.com/mansiper).
+Bugs and ideas: [GitHub issues](https://github.com/Mansiper/Signiff/issues).
+
+## License
+
+MIT

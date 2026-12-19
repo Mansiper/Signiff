@@ -16,6 +16,18 @@ pub enum WhenAppClosed {
     Wait,
 }
 
+/// The colour theme of the window.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    /// Follow the operating system (light or dark).
+    #[default]
+    System,
+    Light,
+    Dark,
+    HighContrast,
+}
+
 /// The ways feedback can reach the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -61,10 +73,17 @@ pub struct Settings {
     /// Enabled for all repos; a repo can override it (`repos.settings_json`).
     pub feedback_channels: Channels,
     pub when_app_closed: WhenAppClosed,
+    pub theme: Theme,
     /// Extra globs of files whose indentation is never hidden as whitespace.
     pub indentation_sensitive: Vec<String>,
     /// Split instead of unified diff view.
     pub split_view: bool,
+    /// Font of the code in diffs; empty = the built-in monospace stack.
+    pub code_font: String,
+    /// Size of the code in px (the UI keeps it between 8 and 32).
+    pub code_font_size: u32,
+    /// Font ligatures in the code.
+    pub code_ligatures: bool,
     /// Archived reviews and backup refs older than this many days are pruned at startup.
     pub retention_days: u32,
     /// An OS notification for every new review.
@@ -74,14 +93,19 @@ pub struct Settings {
 }
 
 pub const DEFAULT_RETENTION_DAYS: u32 = 90;
+pub const DEFAULT_CODE_FONT_SIZE: u32 = 12;
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             feedback_channels: Channels::default(),
             when_app_closed: WhenAppClosed::default(),
+            theme: Theme::default(),
             indentation_sensitive: Vec::new(),
             split_view: false,
+            code_font: String::new(),
+            code_font_size: DEFAULT_CODE_FONT_SIZE,
+            code_ligatures: false,
             retention_days: DEFAULT_RETENTION_DAYS,
             notifications: true,
             onboarded: false,

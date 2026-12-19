@@ -1,12 +1,15 @@
 // No console window in release builds on Windows.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Also in debug builds: a console window next to the app is never wanted.
+#![windows_subsystem = "windows"]
 
 mod commands;
+mod smoke;
 mod tray;
+mod update;
 
 use anyhow::Result;
 use signiff_core::settings::Settings;
-use signiff_core::{db, notify, paths, retention, reviews};
+use signiff_core::{db, notify, onboarding, paths, retention, reviews};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_notification::NotificationExt;
@@ -72,6 +75,7 @@ fn start_up(app: &AppHandle) -> Result<()> {
         .filter(|r| r.state == "unread")
         .count();
     tray::set_unread(app, unread);
+    onboarding::remember_appimage(&dir)?;
     Ok(())
 }
 
@@ -135,17 +139,25 @@ fn main() {
             commands::store_github_token,
             commands::register_clone,
             commands::search_reviews,
+            commands::app_problems,
+            smoke::smoke_mode,
+            smoke::smoke_pass,
             set_autostart,
             autostart_enabled,
         ])
         .setup(|app| {
-            tray::create(app.handle())?;
+            app.manage(commands::Problems::default());
+            let updates = update::init(app.handle());
+            tray::create(app.handle(), updates)?;
+            smoke::start(app.handle());
             if let Err(error) = start_up(app.handle()) {
                 eprintln!("signiff: {error:#}");
+                commands::Problems::add(app.handle(), format!("{error:#}"));
             }
             // Without the socket the app still works; new reviews show up on focus.
             if let Err(error) = listen_for_reviews(app.handle().clone()) {
                 eprintln!("signiff: {error:#}");
+                commands::Problems::add(app.handle(), format!("{error:#}"));
             }
             if !starts_hidden(std::env::args()) {
                 show_main_window(app.handle());

@@ -1,0 +1,90 @@
+name: Release
+
+# Runs when the owner pushes a version tag (`v0.1.0`). It creates a DRAFT release with the
+# installers and the signed updater manifest (`latest.json`); publishing the draft is manual.
+# Signing is optional: without the secrets below the packages are unsigned.
+#
+#   TAURI_SIGNING_PRIVATE_KEY / _PASSWORD   updater signature (required)
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID  macOS Developer ID + notarization
+#   WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD   Authenticode
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, target: "", args: "" }
+          - { name: "macOS (universal)", os: macos-latest, target: universal-apple-darwin, args: "--target universal-apple-darwin" }
+          - { name: Linux, os: ubuntu-22.04, target: "", args: "" }
+    env:
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The updater needs its public key
+        shell: bash
+        run: |
+          if grep -q REPLACE_WITH app/src-tauri/tauri.updater.conf.json; then
+            echo "::error::Put the public key from 'tauri signer generate' into app/src-tauri/tauri.updater.conf.json"
+            exit 1
+          fi
+      - uses: ./.github/actions/setup
+        with:
+          target: ${{ matrix.target }}
+          mac-targets: ${{ matrix.target == 'universal-apple-darwin' }}
+
+      - name: Import the Authenticode certificate
+        if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        env:
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $secure = ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath "$env:RUNNER_TEMP\cert.pfx" -CertStoreLocation Cert:\CurrentUser\My -Password $secure
+          $config = @{ bundle = @{ windows = @{
+            certificateThumbprint = $cert.Thumbprint
+            digestAlgorithm = "sha256"
+            timestampUrl = "http://timestamp.digicert.com"
+          } } } | ConvertTo-Json -Depth 5
+          Set-Content -Path app/src-tauri/tauri.windows-signing.conf.json -Value $config
+
+      - name: Build arguments
+        id: build
+        shell: bash
+        run: |
+          args="--config src-tauri/tauri.sidecar.conf.json --config src-tauri/tauri.updater.conf.json ${{ matrix.args }}"
+          if [ -f app/src-tauri/tauri.windows-signing.conf.json ]; then
+            args="$args --config src-tauri/tauri.windows-signing.conf.json"
+          fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NO_STRIP: "true"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Without these the macOS build is simply unsigned.
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          projectPath: app
+          tagName: ${{ github.ref_name }}
+          releaseName: Signiff ${{ github.ref_name }}
+          releaseDraft: true
+          includeUpdaterJson: true
+          args: ${{ steps.build.outputs.args }}

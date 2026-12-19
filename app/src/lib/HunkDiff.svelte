@@ -3,6 +3,7 @@
   import { EditorState } from "@codemirror/state";
   import { EditorView, lineNumbers } from "@codemirror/view";
   import { sides } from "./display";
+  import { codeFont, fontStack, lineHeight } from "./codefont.svelte";
   import type { Hunk } from "./reviews";
 
   interface Props {
@@ -12,22 +13,28 @@
   let { hunk, split }: Props = $props();
 
   /** Also the height of the empty last line that is cut off. */
-  const LINE = 18;
+  const LINE = $derived(lineHeight());
 
-  const theme = EditorView.theme({
-    "&": { fontSize: "12px" },
+  const makeTheme = (line: number, size: number, family: string, ligatures: boolean) =>
+    EditorView.theme({
+    "&": { fontSize: `${size}px` },
     ".cm-content": { padding: "0" },
-    ".cm-scroller": { lineHeight: `${LINE}px` },
+    ".cm-scroller": {
+      lineHeight: `${line}px`,
+      fontFamily: family,
+      fontVariantLigatures: ligatures ? "normal" : "none",
+      fontFeatureSettings: ligatures ? '"liga" 1, "calt" 1' : '"liga" 0, "calt" 0',
+    },
     // Follows the light or dark scheme of the app.
     ".cm-gutters": { backgroundColor: "transparent", color: "#888", border: "none" },
-  });
+    });
 
   /** `count` lines numbered from `first`; the empty one after them has no number. */
   const extensions = (first: number, count: number) => [
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
     lineNumbers({ formatNumber: (line) => (line > count ? "" : String(line + first - 1)) }),
-    theme,
+    makeTheme(LINE, codeFont.size, fontStack(), codeFont.ligatures),
   ];
 
   /** The editor exists only while it is near the screen, so that large diffs stay fast. */
@@ -90,7 +97,7 @@
 </script>
 
 <div class="clip">
-  {#key split}
+  {#key [split, codeFont.size, codeFont.family, codeFont.ligatures].join("|")}
     <div class="diff" style:margin-bottom="-{LINE}px" {@attach diff}></div>
   {/key}
 </div>
@@ -99,5 +106,37 @@
   .clip {
     overflow: hidden;
     min-width: 0;
+  }
+  /* Colours only, no underlines (like Azure DevOps): a tint for the line and a stronger one for
+     the exact words. The merge extension's own styles are shorthands, hence `!important`. */
+  .clip :global(.cm-changedLine),
+  .clip :global(.cm-inlineChangedLine),
+  .clip :global(.cm-insertedLine) {
+    background: var(--add-line) !important;
+  }
+  .clip :global(.cm-merge-a .cm-changedLine),
+  .clip :global(.cm-deletedChunk),
+  .clip :global(.cm-deletedChunk .cm-deletedLine) {
+    background: var(--del-line) !important;
+  }
+  /* The thin bar next to the line numbers. */
+  .clip :global(.cm-changedLineGutter),
+  .clip :global(.cm-inlineChangedLineGutter) {
+    background: var(--add-mark) !important;
+  }
+  .clip :global(.cm-merge-a .cm-changedLineGutter),
+  .clip :global(.cm-deletedLineGutter) {
+    background: var(--del-mark) !important;
+  }
+  .clip :global(.cm-changedText),
+  .clip :global(.cm-insertedText) {
+    background: var(--add-word) !important;
+    text-decoration: none !important;
+  }
+  .clip :global(.cm-merge-a .cm-changedText),
+  .clip :global(.cm-deletedChunk .cm-changedText),
+  .clip :global(.cm-deletedChunk .cm-deletedText) {
+    background: var(--del-word) !important;
+    text-decoration: none !important;
   }
 </style>

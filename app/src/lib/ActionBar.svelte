@@ -84,6 +84,12 @@
     | { type: "dirty"; trees: DirtyTree[]; retry: () => void };
 
   let bar = $state<ActionBarState>();
+  /** The "more" menu closes on a click anywhere else, on Esc and after a choice in it. */
+  let menuOpen = $state(false);
+  let menu = $state<HTMLDetailsElement>();
+  function outside(event: MouseEvent) {
+    if (menuOpen && menu && !menu.contains(event.target as Node)) menuOpen = false;
+  }
   let pending = $state<Pending>();
   let busy = $state(false);
   let notice = $state<"stashed" | "moved">();
@@ -98,6 +104,13 @@
 
   const id = $derived(review.id);
   const isPr = $derived(review.source.kind === "pr");
+  /** The few actions shown as buttons; the rest wait in the "more" menu. */
+  const shownKinds: ActionKind[] = ["mark_reviewed", "commit", "merge"];
+  const listed = $derived(
+    bar ? bar.actions.filter((kind) => !(isPr && (kind === "revert" || kind === "close"))) : [],
+  );
+  const visible = $derived(shownKinds.filter((kind) => listed.includes(kind)));
+  const hidden = $derived(listed.filter((kind) => !shownKinds.includes(kind)));
   const version = $derived(`${review.state}:${review.revision}:${review.updated_at}`);
   $effect(() => {
     void version;
@@ -275,7 +288,11 @@
   }
 </script>
 
-<svelte:window onfocus={() => refresh(review.id)} />
+<svelte:window
+  onfocus={() => refresh(review.id)}
+  onclick={outside}
+  onkeydown={(event) => event.key === "Escape" && (menuOpen = false)}
+/>
 
 {#if bar}
   {#if bar.conflict}
@@ -406,9 +423,10 @@
   {/if}
 
   <footer aria-label={m.actions()}>
-    {#each prKinds as kind (kind)}
-      {@const blocked = kind === "pr_merge" && !pr?.merge.allowed}
+    {#each prKinds.filter((kind) => kind === "pr_merge") as kind (kind)}
+      {@const blocked = !pr?.merge.allowed}
       <button
+        class="primary"
         disabled={busy || old || blocked}
         title={old ? m.latest_revision_only() : blocked ? (pr?.merge.reason ?? undefined) : undefined}
         onclick={() => choosePr(kind)}
@@ -416,49 +434,77 @@
         {labels[kind]()}
       </button>
     {/each}
-    {#if merged || (isPr && bar.actions.includes("revert"))}
-      <select aria-label={m.revert_how()} bind:value={revertMode} disabled={busy}>
-        <option value="local">{m.revert_local()}</option>
-        <option value="pr">{m.revert_as_pr()}</option>
-      </select>
-      <button
-        disabled={busy || old || !(revertMode === "local" ? bar.actions.includes("revert") : merged)}
-        title={old ? m.latest_revision_only() : undefined}
-        onclick={revert}
-      >
-        {m.action_revert_pr_merge()}
-      </button>
-    {/if}
-    {#each bar.actions.filter((kind) => !(isPr && (kind === "revert" || kind === "close"))) as kind (kind)}
+    {#each visible as kind (kind)}
       <button
         data-action={kind}
         disabled={busy || (old && !stateOnly.includes(kind))}
-        title={old && !stateOnly.includes(kind) ? m.latest_revision_only() : undefined}
+        title={old && !stateOnly.includes(kind)
+          ? m.latest_revision_only()
+          : kind === "mark_reviewed"
+            ? `${labels[kind]()} (r)`
+            : undefined}
         onclick={() => choose(kind)}
       >
         {labels[kind]()}
       </button>
     {/each}
-    {#if bar.undo}
-      {@const entry = bar.undo}
-      <button disabled={busy} onclick={() => (pending = { type: "undo", entry })}>
-        {m.action_undo({ action: labels[entry.kind]() })}
-      </button>
-    {/if}
-    {#if bar.history.length}
-      <details>
-        <summary>{m.history()}</summary>
-        <ul>
-          {#each bar.history as entry (entry.id)}
-            <li>
-              {new Date(entry.created_at * 1000).toLocaleString()} · {labels[entry.kind]()}
-              {entry.target} · {results[entry.result]()}
-              {#if entry.backup_ref}<code>{entry.backup_ref}</code>{/if}
-            </li>
-          {/each}
-        </ul>
-      </details>
-    {/if}
+    <details class="more" bind:open={menuOpen} bind:this={menu}>
+      <summary aria-label={m.actions()} title={m.actions()}>⋯</summary>
+      <div class="menu" onclick={() => setTimeout(() => (menuOpen = false))} role="presentation">
+        {#each prKinds.filter((kind) => kind !== "pr_merge") as kind (kind)}
+          <button
+            disabled={busy || old}
+            title={old ? m.latest_revision_only() : undefined}
+            onclick={() => choosePr(kind)}
+          >
+            {labels[kind]()}
+          </button>
+        {/each}
+        {#if merged || (isPr && bar.actions.includes("revert"))}
+          <select aria-label={m.revert_how()} bind:value={revertMode} disabled={busy}>
+            <option value="local">{m.revert_local()}</option>
+            <option value="pr">{m.revert_as_pr()}</option>
+          </select>
+          <button
+            disabled={busy || old || !(revertMode === "local" ? bar.actions.includes("revert") : merged)}
+            title={old ? m.latest_revision_only() : undefined}
+            onclick={revert}
+          >
+            {m.action_revert_pr_merge()}
+          </button>
+        {/if}
+        {#each hidden as kind (kind)}
+          <button
+            data-action={kind}
+            disabled={busy || (old && !stateOnly.includes(kind))}
+            title={old && !stateOnly.includes(kind) ? m.latest_revision_only() : undefined}
+            onclick={() => choose(kind)}
+          >
+            {labels[kind]()}
+          </button>
+        {/each}
+        {#if bar.undo}
+          {@const entry = bar.undo}
+          <button disabled={busy} onclick={() => (pending = { type: "undo", entry })}>
+            {m.action_undo({ action: labels[entry.kind]() })}
+          </button>
+        {/if}
+        {#if bar.history.length}
+          <details class="history">
+            <summary>{m.history()}</summary>
+            <ul>
+              {#each bar.history as entry (entry.id)}
+                <li>
+                  {new Date(entry.created_at * 1000).toLocaleString()} · {labels[entry.kind]()}
+                  {entry.target} · {results[entry.result]()}
+                  {#if entry.backup_ref}<code>{entry.backup_ref}</code>{/if}
+                </li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
+      </div>
+    </details>
   </footer>
 {:else if error}
   <p class="notice error" role="alert">{error}</p>
@@ -471,13 +517,70 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
-    padding: 6px 20px;
-    border-top: 1px solid #8884;
+    justify-content: flex-end;
+  }
+
+  footer button[data-action="commit"],
+  footer button[data-action="merge"],
+  footer button.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  footer > button,
+  summary {
+    padding: 9px 18px;
+  }
+
+  .more {
+    position: relative;
+    margin: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .more > summary {
+    list-style: none;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    cursor: pointer;
+    line-height: 1.45;
+  }
+
+  .more > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .menu {
+    position: absolute;
+    right: 0;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 220px;
+    margin-top: 6px;
+    padding: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--bg);
+    box-shadow: 0 8px 24px #0006;
+  }
+
+  .menu button {
+    text-align: left;
+  }
+
+  .history {
+    max-height: 30vh;
   }
 
   button {
-    border: 1px solid #8886;
-    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
     background: none;
     color: inherit;
     font: inherit;
@@ -492,8 +595,11 @@
   .dialog {
     max-height: 40vh;
     overflow: auto;
-    padding: 0 20px;
-    border-top: 2px solid #bf8700;
+    padding: 4px 16px;
+    margin-top: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--surface);
   }
 
   .dialog label {
@@ -502,12 +608,12 @@
   }
 
   .notice {
-    margin: 4px 0;
-    padding: 0 20px;
+    margin: 6px 0 0;
+    text-align: right;
   }
 
   details {
-    margin-left: auto;
+    text-align: left;
     font-size: 12px;
     max-height: 20vh;
     overflow: auto;
@@ -528,7 +634,7 @@
   }
 
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 
   .pr {
@@ -536,6 +642,6 @@
   }
 
   .blocked {
-    color: #9a6700;
+    color: var(--warn);
   }
 </style>

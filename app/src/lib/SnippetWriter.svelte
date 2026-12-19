@@ -4,12 +4,16 @@
 
   interface Props {
     /** Agents the user can pick from. */
-    agents: { agent: AgentId; global_file: string | null }[];
+    agents: { agent: AgentId; global_file: string | null; snippet_installed?: boolean }[];
     snippet: string;
     /** Only projects ("Add to project…"). */
     projectOnly?: boolean;
+    /** Show the note that only the marked block is touched (the wizard says it itself). */
+    hint?: boolean;
+    /** A shorter text box, for the fixed-size wizard window. */
+    compact?: boolean;
   }
-  let { agents, snippet = $bindable(), projectOnly = false }: Props = $props();
+  let { agents, snippet = $bindable(), projectOnly = false, hint = true, compact = false }: Props = $props();
 
   const names: Record<AgentId, () => string> = {
     claude_code: m.agent_claude_code,
@@ -32,6 +36,11 @@
   const target = $derived<Target>(
     scope === "global" ? { scope: "global" } : { scope: "project", path: projectPath.trim() },
   );
+  // What this session wrote or removed beats what the wizard found at the start.
+  let changed = $state<Partial<Record<AgentId, boolean>>>({});
+  const installed = $derived(
+    changed[agent] ?? agents.find((a) => a.agent === agent)?.snippet_installed ?? false,
+  );
   const ready = $derived(scope === "global" ? !!globalFile : !!projectPath.trim());
 
   async function show(remove: boolean) {
@@ -50,6 +59,7 @@
     try {
       await applySnippet(plan);
       written = m.snippet_written({ file: plan.path });
+      if (scope === "global") changed[agent] = !removing;
       plan = undefined;
     } catch (e) {
       error = String(e);
@@ -71,11 +81,14 @@
       {/each}
     </select>
   </label>
-  <label>
-    {m.snippet_label()}
-    <textarea rows="10" bind:value={snippet}></textarea>
-  </label>
-  <p class="muted">{m.snippet_only_block()}</p>
+  <!-- In the fixed wizard window the diff takes the text box's place: the diff shows the text. -->
+  {#if !(compact && plan)}
+    <label>
+      {m.snippet_label()}
+      <textarea rows={compact ? 14 : 10} class:fit={compact} bind:value={snippet}></textarea>
+    </label>
+  {/if}
+  {#if hint}<p class="muted">{m.snippet_only_block()}</p>{/if}
 
   {#if !projectOnly}
     <label>
@@ -87,6 +100,7 @@
       {m.snippet_project()}
     </label>
   {/if}
+  {#if scope === "global" && installed}<p role="status">{m.snippet_installed({ file: globalFile ?? "" })}</p>{/if}
   {#if scope === "project"}
     <label>
       {m.snippet_project_path()}
@@ -103,13 +117,14 @@
     {#if plan.before === plan.after}
       <p>{m.snippet_no_change()}</p>
     {:else}
-      <pre class="diff" aria-label={plan.path}>{#each plan.diff as line}<span
+      <pre class={["diff", compact && "fit"]} aria-label={plan.path}>{#each plan.diff as line}<span
             class={line.kind}>{line.kind === "added" ? "+" : line.kind === "removed" ? "-" : " "} {line.text}
 </span>{/each}</pre>
       <button onclick={write}>
-        {removing ? m.snippet_remove() : m.snippet_write({ file: plan.path })}
+        {removing ? m.snippet_remove_write({ file: plan.path }) : m.snippet_write({ file: plan.path })}
       </button>
     {/if}
+    {#if compact}<div><button onclick={() => (plan = undefined)}>{m.snippet_edit()}</button></div>{/if}
   {/if}
   {#if written}<p role="status">{written}</p>{/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -135,10 +150,21 @@
   .diff {
     margin: 0;
     padding: 6px;
-    border: 1px solid #8886;
+    border: 1px solid var(--border-strong);
     overflow: auto;
-    max-height: 260px;
+    max-height: 150px;
     font: 12px/1.4 ui-monospace, monospace;
+  }
+  textarea.fit {
+    field-sizing: content;
+    font-size: 11px;
+    line-height: 1.3;
+    resize: none;
+    overflow: hidden;
+  }
+  .diff.fit {
+    max-height: none;
+    overflow: hidden;
   }
   .diff span {
     display: block;
@@ -148,13 +174,13 @@
     background: #2da44e33;
   }
   .removed {
-    background: #d1242f33;
+    background: color-mix(in srgb, var(--danger) 20%, transparent);
   }
   .muted {
     opacity: 0.7;
     margin: 0;
   }
   .error {
-    color: #d1242f;
+    color: var(--danger);
   }
 </style>
