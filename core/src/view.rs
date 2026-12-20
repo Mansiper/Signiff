@@ -184,6 +184,52 @@ pub fn changes(
     diff::compute(&git, Snapshot { base, head }, sensitive_globs)
 }
 
+/// Lines of a file as it is at the head of a revision.
+#[derive(Debug, Clone, Serialize)]
+pub struct FileLines {
+    /// Lines `from..=to` (1-based, cut at the end of the file), without line endings.
+    pub lines: Vec<String>,
+    /// Number of lines of the whole file.
+    pub total: u32,
+}
+
+/// Lines `from..=to` of `path` at the head of the revision: what the UI shows above or below a
+/// hunk. The pinned commit is read, so the lines always match the hunk's numbers.
+pub fn file_lines(
+    conn: &Connection,
+    review_id: i64,
+    number: i64,
+    path: &str,
+    from: u32,
+    to: u32,
+) -> Result<FileLines> {
+    let revisions = revisions(conn, review_id)?;
+    let head = find(&revisions, number)?.snapshot()?.head;
+    let git = git::open(&repo_path(conn, review_id)?)?;
+    let tree = git.find_commit(head)?.tree()?;
+    let entry = tree
+        .get_path(std::path::Path::new(path))
+        .with_context(|| format!("{path} is not in revision {number}"))?;
+    let blob = git.find_blob(entry.id()).context("not a file")?;
+    let text = std::str::from_utf8(blob.content()).context("not a text file")?;
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    let total = lines.len() as u32;
+    let start = from.max(1);
+    let end = to.min(total);
+    let lines = if start > end {
+        Vec::new()
+    } else {
+        lines[start as usize - 1..end as usize]
+            .iter()
+            .map(|l| l.strip_suffix('\r').unwrap_or(l).to_owned())
+            .collect()
+    };
+    Ok(FileLines { lines, total })
+}
+
 /// The head of the source if it moved since the latest revision. A source that is gone
 /// (deleted branch or worktree) has no new version.
 pub fn new_version(conn: &Connection, review_id: i64) -> Result<Option<String>> {
@@ -374,6 +420,33 @@ mod tests {
             branch: "feature".into(),
             base: None,
         }
+    }
+
+    #[test]
+    fn file_lines_come_from_the_head_of_the_revision() {
+        let data = tempfile::tempdir().unwrap();
+        let mut conn = db::open(data.path()).unwrap();
+        let repo = TestRepo::new();
+        repo.commit_file("a.txt", "a\n");
+        repo.checkout_new("feature");
+        repo.commit_file("b.txt", "1\n2\r\n3\n");
+        let id = published(branch(), &repo, &mut conn);
+
+        let all = file_lines(&conn, id, 1, "b.txt", 1, 99).unwrap();
+        assert_eq!(
+            (all.lines, all.total),
+            (vec!["1".into(), "2".into(), "3".into()], 3)
+        );
+        let part = file_lines(&conn, id, 1, "b.txt", 2, 2).unwrap();
+        assert_eq!(part.lines, ["2"]);
+        assert!(
+            file_lines(&conn, id, 1, "b.txt", 5, 9)
+                .unwrap()
+                .lines
+                .is_empty()
+        );
+        assert!(file_lines(&conn, id, 1, "gone.txt", 1, 2).is_err());
+        assert!(file_lines(&conn, id, 7, "b.txt", 1, 2).is_err());
     }
 
     #[test]

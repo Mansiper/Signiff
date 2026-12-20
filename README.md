@@ -15,6 +15,7 @@ It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
   hunk has its own **Comment** and **Viewed**.
 - **Filters:** Significant / Refactor / Unexplained hide a kind of hunk; Alt+click shows only
   that kind.
+- **More context:** under or above a hunk, *Show N more lines* reveals the unchanged lines around it (read from the reviewed commit); *Show whole file* in the file header shows the entire file, *Show only changes* goes back.
 - **Actions:** *Send back to agent*, *Mark reviewed* and *Commit* / *Merge* are in the header;
   the rest (discard, revert, close, undo, history) are under **⋯**.
 - **Keys:** `j`/`k` next/previous significant hunk, `n` next step, `t` next tab, `v` viewed,

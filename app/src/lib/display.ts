@@ -279,3 +279,72 @@ export function neighbour(
 export const isSignificantRow = (row: Row) =>
   row.type === "hunk" && row.hunk.annotation?.kind === "significant";
 export const isStepRow = (row: Row) => row.type === "step";
+
+/** Lines of context the user asked for around a hunk, beyond what the diff shows. */
+export interface More {
+  above: number;
+  below: number;
+}
+
+interface Range {
+  id: string;
+  old_start: number;
+  old_lines: number;
+  new_start: number;
+  new_lines: number;
+}
+
+// A hunk without new (or old) lines has the line before it as its start.
+const first = (start: number, lines: number) => (lines > 0 ? start : start + 1);
+const newTop = (h: Range) => first(h.new_start, h.new_lines);
+const newBottom = (h: Range) => newTop(h) + h.new_lines - 1;
+
+/** How many lines can still be shown above and below hunk `i` of a file (hunks in file order).
+ *  `total` is the length of the file, or `Infinity` while it is not known. */
+export function room(hunks: Range[], i: number, more: Record<string, More>, total: number): More {
+  const at = (index: number) => more[hunks[index].id] ?? { above: 0, below: 0 };
+  const hunk = hunks[i];
+  const above =
+    newTop(hunk) -
+    1 -
+    (i > 0 ? newBottom(hunks[i - 1]) + at(i - 1).below : 0) -
+    at(i).above;
+  const below =
+    (i < hunks.length - 1 ? newTop(hunks[i + 1]) - at(i + 1).above - 1 : total) -
+    newBottom(hunk) -
+    at(i).below;
+  return { above: Math.max(0, above), below: Math.max(0, below) };
+}
+
+/** What shows the whole file: every gap filled, and the start and end of the file. */
+export function wholeFile(hunks: Range[], total: number): Record<string, More> {
+  const result: Record<string, More> = {};
+  hunks.forEach((hunk, i) => {
+    const before = i > 0 ? newBottom(hunks[i - 1]) : 0;
+    const below = i === hunks.length - 1 ? Math.max(0, total - newBottom(hunk)) : 0;
+    result[hunk.id] = { above: Math.max(0, newTop(hunk) - 1 - before), below };
+  });
+  return result;
+}
+
+/** The hunk with unchanged lines of the file added above and below it. `lines` is the file as
+ *  it is at the head, so the extra lines are the same on both sides. */
+export function extend<T extends Range & { text: string }>(hunk: T, lines: string[], more?: More): T {
+  const above = Math.min(more?.above ?? 0, newTop(hunk) - 1);
+  const below = Math.min(more?.below ?? 0, Math.max(0, lines.length - newBottom(hunk)));
+  if (above <= 0 && below <= 0) return hunk;
+  const top = newTop(hunk);
+  const context = (from: number, to: number) =>
+    lines
+      .slice(from, to)
+      .map((line) => ` ${line}\n`)
+      .join("");
+  return {
+    ...hunk,
+    text: context(top - 1 - above, top - 1) + hunk.text + context(newBottom(hunk), newBottom(hunk) + below),
+    new_start: top - above,
+    new_lines: hunk.new_lines + above + below,
+    old_start: first(hunk.old_start, hunk.old_lines) - above,
+    old_lines: hunk.old_lines + above + below,
+  };
+}
