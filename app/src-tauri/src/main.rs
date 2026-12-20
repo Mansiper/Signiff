@@ -6,6 +6,7 @@ mod commands;
 mod smoke;
 mod tray;
 mod update;
+mod window_state;
 
 use anyhow::Result;
 use signiff_core::settings::Settings;
@@ -172,6 +173,10 @@ fn main() {
             let updates = update::init(app.handle());
             tray::create(app.handle(), updates)?;
             smoke::start(app.handle());
+            app.manage(window_state::Tracker::default());
+            if let Some(window) = app.get_webview_window("main") {
+                window_state::restore(&window);
+            }
             if let Err(error) = start_up(app.handle()) {
                 eprintln!("signiff: {error:#}");
                 commands::Problems::add(app.handle(), format!("{error:#}"));
@@ -187,18 +192,37 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing keeps the app in the tray; Quit is in the tray menu.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+            let tracker = window.state::<window_state::Tracker>();
+            match event {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == "main" => {
+                    window_state::track(window, &tracker);
+                }
+                // Closing keeps the app in the tray; Quit is in the tray menu.
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    if window.label() == "main" {
+                        window_state::save(window, &tracker);
+                    }
+                    let _ = window.hide();
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
         .expect("cannot start Signiff")
-        .run(|_app, _event| {
+        .run(|app, event| {
+            // Quit from the tray: the window is still there, so its state can be saved.
+            if let tauri::RunEvent::ExitRequested { .. } = event
+                && let Some(window) = app.get_webview_window("main")
+            {
+                window_state::save(
+                    &window.as_ref().window(),
+                    &app.state::<window_state::Tracker>(),
+                );
+            }
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                show_main_window(_app);
+            if let tauri::RunEvent::Reopen { .. } = event {
+                show_main_window(app);
             }
         });
 }
