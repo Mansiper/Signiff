@@ -844,7 +844,6 @@
                   <span>{m.other_changes()}</span>
                 {/if}
               </h3>
-              {#if section.step?.note}<p class="muted">{section.step.note}</p>{/if}
             {/if}
             <ul class:indent={order === "reading"}>{@render changeList(section.files)}</ul>
           {/each}
@@ -861,7 +860,6 @@
               <div>
                 <p class="eyebrow">{m.step_of({ number: stepIndex + 1, total: stepStarts.length })}</p>
                 <h2 class="step">{stepRow.title ?? m.other_changes()}</h2>
-                {#if stepRow.note}<p class="muted">{stepRow.note}</p>{/if}
               </div>
               <span class="buttons">
                 <button
@@ -888,7 +886,6 @@
                   <h2 class="step">
                     {row.number ? `${row.number}. ${row.title}` : m.other_changes()}
                   </h2>
-                  {#if row.note}<p class="muted">{row.note}</p>{/if}
                 {/if}
               {:else if row.type === "file"}
                 {@render fileHead(row.file)}
@@ -1107,8 +1104,7 @@
   .url,
   .what,
   .why,
-  .collapsed span,
-  nav p {
+  .collapsed span {
     overflow-wrap: anywhere;
   }
 

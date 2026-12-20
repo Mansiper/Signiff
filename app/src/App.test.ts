@@ -165,7 +165,7 @@ describe("review", () => {
   });
 
   it("starts with the reading order when there is one", async () => {
-    const step = { title: "New entity", note: "Used below", files: ["src/b.rs"], hunk_ids: [] };
+    const step = { title: "New entity", files: ["src/b.rs"], hunk_ids: [] };
 
     await open(12, { reading_order: [step] });
 
@@ -177,8 +177,8 @@ describe("review", () => {
 
   it("reads one step at a time when By steps is chosen", async () => {
     const steps = [
-      { title: "First", note: null, files: ["src/b.rs"], hunk_ids: [] },
-      { title: "Second", note: null, files: ["src/a.rs"], hunk_ids: [] },
+      { title: "First", files: ["src/b.rs"], hunk_ids: [] },
+      { title: "Second", files: ["src/a.rs"], hunk_ids: [] },
     ];
     await open(15, { reading_order: steps });
 

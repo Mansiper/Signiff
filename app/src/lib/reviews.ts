@@ -71,7 +71,6 @@ export interface Group {
 
 export interface Step {
   title: string;
-  note: string | null;
   files: string[];
   hunk_ids: string[];
 }
