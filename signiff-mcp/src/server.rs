@@ -33,6 +33,8 @@ Signiff collects finished work for the user to review later.
 At the start of a task call `get_feedback` and address pending feedback first, then call \
 `ack_feedback` for what you handled (or pass its ids as `feedback_ids` to `publish_review`).
 When a task is finished (including after a merge) call `publish_review` with:
+- `source`: prefer the local branch (`kind: branch`, against its base) when it exists locally. A \
+`pr` source fetches from GitHub first and can be slow or hang.
 - `task`: the title and 1-3 sentences on what the task was and why.
 - `file_annotations`: one note for every changed file (`git diff --stat` lists them); no \
 `get_diff` needed. `significant` = changes behaviour: a short `what` and a `why`. `refactor` = no \
