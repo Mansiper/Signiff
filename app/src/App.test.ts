@@ -279,6 +279,25 @@ describe("review", () => {
     expect(screen.queryByRole("button", { name: /lines below/ })).toBeNull();
   });
 
+  it("shows one block on the whole window until Esc or Back", async () => {
+    answer({
+      list_reviews: [review(19, "First")],
+      get_revision: revision([file("src/a.rs", [hunk("s", significant("Only this"))])]),
+    });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "Full screen" }));
+
+    const overlay = await screen.findByRole("dialog", { name: "src/a.rs" });
+    expect(overlay.textContent).toContain("Only this");
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Back to review" }));
+    expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
+  });
+
   it("removes an inline comment", async () => {
     const commented = [file("src/a.rs", [{ ...hunk("s", significant()), comment: "Check this" }])];
     answer({ list_reviews: [review(16, "First")], get_revision: revision(commented) });

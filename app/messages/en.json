@@ -19,6 +19,7 @@
   "state_sent_back": "sent back",
   "revision": "Revision",
   "branch": "Branch",
+  "full_screen": "Full screen",
   "since_previous": "Changes since previous revision",
   "new_version": "New version available.",
   "show_changes": "Show changes",

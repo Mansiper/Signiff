@@ -69,6 +69,15 @@
   // The default comes from the settings; a switch in the toolbar changes the setting itself.
   let split = $state(false);
   let cursor = $state<string>();
+  /** The hunk shown alone, on the whole window (`f`, Esc returns). */
+  let fullId = $state<string>();
+  const full = $derived.by(() => {
+    for (const file of revision?.files ?? []) {
+      const hunk = file.hunks.find((h) => h.id === fullId);
+      if (hunk) return { file, hunk };
+    }
+    return undefined;
+  });
   let pane = $state<HTMLElement>();
   /** Text of the inline comments being written; a key means that hunk is being edited. */
   let drafts = $state<Record<string, string>>({});
@@ -446,6 +455,14 @@
 
   function keydown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
+    if (full) {
+      const typing = target?.closest("input, textarea, select, [contenteditable], dialog");
+      if (event.key === "Escape" || (event.key === "f" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey)) {
+        event.preventDefault();
+        fullId = undefined;
+      }
+      return;
+    }
     if (event.key === "Escape" && compare && !sendBack && !target?.closest("dialog")) {
       compare = undefined;
       return;
@@ -483,6 +500,11 @@
       case "n":
         goTo(neighbour(diffRows, isStepRow, cursor, 1));
         break;
+      case "f": {
+        const row = diffRows.find((r) => r.key === cursor);
+        if (row?.type === "hunk") fullId = row.hunk.id;
+        break;
+      }
       case "v": {
         const row = diffRows.find((r) => r.key === cursor);
         if (row?.type === "hunk") toggleViewed(row.hunk);
@@ -500,7 +522,7 @@
 
 <svelte:window onfocus={checkMoved} onkeydown={keydown} />
 
-{#snippet hunkView(hunk: Hunk, annotated: boolean)}
+{#snippet hunkView(hunk: Hunk, annotated: boolean, alone = false)}
   <div class="hunk" class:unexplained={annotated && !hunk.annotation}>
     {#if annotated}
       <aside class="annotation">
@@ -551,6 +573,11 @@
       <span class="header">{hunk.header}</span>
       {#if annotated}
         <span class="tools">
+          {#if !alone}
+            <button title="{m.full_screen()} (F)" onclick={() => (fullId = hunk.id)}>
+              {m.full_screen()}
+            </button>
+          {/if}
           {#if !(hunk.id in drafts)}
             <button onclick={() => (drafts[hunk.id] = hunk.comment ?? "")}>
               {hunk.comment ? m.comment_edit() : m.comment_add()}
@@ -650,6 +677,18 @@
     </li>
   {/each}
 {/snippet}
+
+{#if full}
+  <div class="fullscreen" role="dialog" aria-modal="true" aria-label={full.file.path}>
+    <div class="fullbar">
+      <span class="header">{full.file.path}</span>
+      <button title="{m.back()} (Esc)" onclick={() => (fullId = undefined)}>{m.back()}</button>
+    </div>
+    <div class="diffs fullbody">
+      {@render hunkView(full.hunk, true, true)}
+    </div>
+  </div>
+{/if}
 
 <article>
   <header>
@@ -1310,6 +1349,28 @@
     min-width: 0;
     overflow: auto;
     padding: 20px 24px 48px;
+  }
+
+  .fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+  }
+
+  .fullbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .fullbody {
+    flex: 1;
   }
 
   .stepbar {
