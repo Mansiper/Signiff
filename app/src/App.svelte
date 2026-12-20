@@ -8,6 +8,7 @@
     markOpened,
     onReviewsChanged,
     repoName,
+    runAction,
     type Review,
     type Source,
   } from "./lib/reviews";
@@ -84,6 +85,30 @@
     loaded = true;
   }
 
+  /** Closes a tab: a review the user only looked at is marked reviewed (it is in the archive,
+   *  and Undo is in its action history); a tab that was just finished only goes away. */
+  async function closeTab(review: Review) {
+    const at = shown.findIndex((r) => r.id === review.id);
+    const next = shown[at + 1] ?? shown[at - 1];
+    try {
+      if (!finished(review)) {
+        await runAction(review.id, {
+          action: { kind: "mark_reviewed" },
+          revision: review.revision,
+          target: null,
+          stash: false,
+        });
+      }
+      if (selected?.id === review.id) {
+        selectedId = next?.id;
+        open(next);
+      }
+      await refresh();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   /** Takes the unread dot from a tab the user is looking at. */
   async function open(review: Review | undefined) {
     if (review?.state !== "unread") return;
@@ -113,6 +138,20 @@
   function keydown(event: KeyboardEvent) {
     if (zoomKey(event)) return;
     const target = event.target instanceof Element ? event.target : null;
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "w" &&
+      screen === "reviews" &&
+      view === "tabs" &&
+      !archive &&
+      selected &&
+      !target?.closest("input, textarea, select, [contenteditable], dialog")
+    ) {
+      event.preventDefault();
+      closeTab(selected);
+      return;
+    }
     // Alt+Tab (and Ctrl+Tab) change the tab, Shift goes back. Windows keeps Alt+Tab for itself,
     // so there Ctrl+Tab is the one that reaches the app.
     if (
@@ -250,12 +289,16 @@
     {#if showTabs}
     <div class="tabs" role="tablist" aria-label={m.inbox()}>
       {#each shown as review (review.id)}
+        <div class="tab">
         <button
           role="tab"
           aria-selected={review.id === selected.id}
           onclick={() => {
             selectedId = review.id;
             open(review);
+          }}
+          onauxclick={(event) => {
+            if (event.button === 1 && !archive) closeTab(review);
           }}
         >
           <span class="dot" class:on={review.state === "unread"} aria-hidden="true"></span>
@@ -269,6 +312,17 @@
             </span>
           {/if}
         </button>
+        {#if !archive}
+          <button
+            class="close"
+            aria-label="{m.close_tab()}: {review.title}"
+            title="{m.close_tab_hint()} (Ctrl+W)"
+            onclick={() => closeTab(review)}
+          >
+            ×
+          </button>
+        {/if}
+        </div>
       {/each}
     </div>
     {/if}
@@ -528,18 +582,46 @@
     overflow-x: auto;
   }
 
-  .tabs button {
+  .tab {
+    position: relative;
+    display: flex;
+    flex: 0 1 480px;
+    min-width: 0;
+  }
+
+  .tabs [role="tab"] {
     display: flex;
     align-items: center;
     gap: 10px;
-    flex: 0 1 480px;
+    flex: 1;
     min-width: 0;
-    padding: 7px 14px;
+    padding: 7px 34px 7px 14px;
     border: 1px solid transparent;
     border-radius: 6px;
     background: none;
     color: var(--muted);
     text-align: left;
+  }
+
+  .tabs .close {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .tabs .close:hover {
+    background: var(--border);
+    color: var(--text);
   }
 
   .tabs .dot {

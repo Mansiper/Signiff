@@ -69,6 +69,8 @@
   "action_discard": "Discard",
   "action_mark_reviewed": "Mark reviewed",
   "action_close": "Close",
+  "close_tab": "Close tab",
+  "close_tab_hint": "Close tab: marks it reviewed, it moves to the archive",
   "action_pr_merge": "Merge pull request",
   "action_pr_update_branch": "Update branch",
   "action_pr_close": "Close pull request",

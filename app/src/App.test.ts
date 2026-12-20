@@ -60,6 +60,19 @@ describe("inbox", () => {
     expect(tauri.invoke).toHaveBeenCalledWith("mark_opened", { reviewId: 1 });
   });
 
+  it("closes a tab by marking the review reviewed", async () => {
+    answer({ list_reviews: [review(2, "Second"), review(1, "First")] });
+    render(App);
+    await screen.findAllByRole("tab");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Close tab: Second" }));
+
+    expect(tauri.invoke).toHaveBeenCalledWith("run_action", {
+      reviewId: 2,
+      request: expect.objectContaining({ action: { kind: "mark_reviewed" } }),
+    });
+  });
+
   it("moves finished tabs to the archive", async () => {
     answer({ list_reviews: [review(2, "Done", { state: "merged" }), review(1, "Open")] });
     render(App);
