@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { allKinds, type Filters, type Order } from "./display";
+  import { allKinds, bounds, extend, room, wholeFile, type Filters, type More, type Order } from "./display";
 
   /** What the user chose in each tab, kept while the app runs. */
   interface TabView {
@@ -34,6 +34,7 @@
   import HunkDiff from "./HunkDiff.svelte";
   import SendBackDialog from "./SendBackDialog.svelte";
   import {
+    fileLines,
     getChanges,
     getRevision,
     isWebLink,
@@ -115,6 +116,23 @@
   const sendable = $derived(
     !!revision && !["merged", "reverted", "closed"].includes(review.state),
   );
+  /** Extra lines the user revealed around each hunk (by hunk ID), and the files they came from. */
+  let more = $state<Record<string, More>>({});
+  /** Length of each file, and the lines read so far (`lines[n - 1]` is line `n`; unread lines
+   *  are gaps), so that only what is shown crosses from the app. */
+  let totals = $state<Record<string, number>>({});
+  let read = $state.raw<Record<string, string[]>>({});
+  let wholeFiles = $state<Record<string, boolean>>({});
+  /** Where a hunk sits in its file, to know how much room there is around it. */
+  const placed = $derived(
+    new Map(
+      (revision?.files ?? []).flatMap((file) =>
+        file.hunks.map((hunk, index) => [hunk.id, { file, index }] as const),
+      ),
+    ),
+  );
+  const STEP = 20;
+
   const isOld = $derived(!!revision && revision.number !== revision.revisions.at(-1)?.number);
   const compared = $derived(sections(compare?.files ?? [], [], "tree", showWhitespace, allKinds));
 
@@ -146,13 +164,99 @@
       const [next, head] = await Promise.all([getRevision(id, number), newVersion(id)]);
       if (current !== request) return;
       revision = next;
+      more = {};
+      totals = {};
+      read = {};
+      wholeFiles = {};
       moved = head !== null;
       error = "";
+      if (next) void loadTotals(next, current);
     } catch (e) {
       if (current !== request) return;
       error = String(e);
     }
     loaded = true;
+  }
+
+  /** The length of every file whose context can be shown: it decides which buttons are there. */
+  async function loadTotals(shownRevision: Revision, current: number) {
+    const files = shownRevision.files.filter(canExpand);
+    const found = await Promise.all(
+      files.map((file) =>
+        fileLines(review.id, shownRevision.number, file.path, 1, 0).then(
+          (result) => (typeof result?.total === "number" ? ([file.path, result.total] as const) : undefined),
+          () => undefined,
+        ),
+      ),
+    );
+    if (current !== request) return;
+    for (const entry of found) if (entry) totals[entry[0]] = entry[1];
+  }
+
+  const canExpand = (file: DiffFile) =>
+    file.status !== "deleted" && file.status !== "added" && !file.noise && file.hunks.length > 0;
+
+  /** Reads lines `from..=to` of a file (the ones not read yet). */
+  async function need(file: DiffFile, from: number, to: number) {
+    const total = totals[file.path] ?? 0;
+    const start = Math.max(1, from);
+    const end = Math.min(total, to);
+    const lines = read[file.path] ?? [];
+    if (start > end || (lines[start - 1] !== undefined && lines[end - 1] !== undefined)) return;
+    const result = await fileLines(review.id, revision!.number, file.path, start, end);
+    result.lines.forEach((line, offset) => (lines[start - 1 + offset] = line));
+    read = { ...read, [file.path]: lines };
+  }
+
+  function showMore(hunk: Hunk, side: "above" | "below") {
+    return withContext(async () => {
+      const { file, index } = placed.get(hunk.id)!;
+      const free = room(file.hunks, index, more, totals[file.path] ?? 0)[side];
+      const now = more[hunk.id] ?? { above: 0, below: 0 };
+      const next = now[side] + Math.min(STEP, free);
+      const { top, bottom } = bounds(hunk);
+      if (side === "above") await need(file, top - next, top - 1);
+      else await need(file, bottom + 1, bottom + next);
+      more[hunk.id] = { ...now, [side]: next };
+    });
+  }
+
+  function toggleWholeFile(file: DiffFile) {
+    return withContext(async () => {
+      if (wholeFiles[file.path]) {
+        for (const hunk of file.hunks) delete more[hunk.id];
+        wholeFiles[file.path] = false;
+        return;
+      }
+      const total = totals[file.path] ?? 0;
+      await need(file, 1, total);
+      Object.assign(more, wholeFile(file.hunks, total));
+      wholeFiles[file.path] = true;
+    });
+  }
+
+  async function withContext(run: () => Promise<void>) {
+    try {
+      await run();
+      error = "";
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** The hunk as shown: with the lines the user revealed around it. */
+  function shown(hunk: Hunk) {
+    const at = placed.get(hunk.id);
+    const lines = at && read[at.file.path];
+    return lines ? extend(hunk, lines, more[hunk.id]) : hunk;
+  }
+
+  /** Lines that can still be revealed around a hunk; nothing until the file's length is known. */
+  function left(hunk: Hunk): More {
+    const at = placed.get(hunk.id);
+    const total = at && totals[at.file.path];
+    if (!at || total === undefined || !canExpand(at.file)) return { above: 0, below: 0 };
+    return room(at.file.hunks, at.index, more, total);
   }
 
   async function checkMoved() {
@@ -475,7 +579,17 @@
         </div>
       {/if}
     {/if}
-    <HunkDiff {hunk} {split} />
+    {#if annotated && left(hunk).above > 0}
+      <button class="more" onclick={() => showMore(hunk, "above")}>
+        ↑ {m.show_above({ count: Math.min(STEP, left(hunk).above) })}
+      </button>
+    {/if}
+    <HunkDiff hunk={shown(hunk)} {split} />
+    {#if annotated && left(hunk).below > 0}
+      <button class="more" onclick={() => showMore(hunk, "below")}>
+        ↓ {m.show_below({ count: Math.min(STEP, left(hunk).below) })}
+      </button>
+    {/if}
   </div>
 {/snippet}
 
@@ -486,6 +600,11 @@
       {#if file.old_path}{file.old_path} → {/if}<span class="fdir">{folderName(file.path) ? `${folderName(file.path)}/` : ""}</span><strong>{fileName(file.path)}</strong>
     </span>
     <span class="stat"><span class="plus">+{stat.added}</span> <span class="minus">−{stat.removed}</span></span>
+    {#if !compare && file.path in totals && canExpand(file)}
+      <button class="whole" onclick={() => toggleWholeFile(file)}>
+        {wholeFiles[file.path] ? m.show_only_changes() : m.show_whole_file()}
+      </button>
+    {/if}
   </h2>
 {/snippet}
 
@@ -1273,6 +1392,22 @@
     align-items: center;
     gap: 6px;
     color: var(--muted);
+  }
+
+  .more,
+  .whole {
+    padding: 2px 10px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .more {
+    display: block;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    text-align: left;
+    background: var(--surface);
   }
 
   .note {

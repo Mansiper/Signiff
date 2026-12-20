@@ -246,6 +246,39 @@ describe("review", () => {
     expect(screen.getByRole("button", { name: "Send back to agent (1)" })).toBeTruthy();
   });
 
+  it("shows more lines above a hunk", async () => {
+    const lines = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
+    const middle = { ...hunk("s", significant()), new_start: 5, old_start: 5, text: "-old\n+line 5\n" };
+    answer({
+      list_reviews: [review(17, "First")],
+      get_revision: revision([file("src/a.rs", [middle])]),
+      file_lines: { lines, total: 12 },
+    });
+    render(App);
+
+    await fireEvent.click(await screen.findByRole("button", { name: /Show 4 more lines above/ }));
+
+    expect(tauri.invoke).toHaveBeenCalledWith(
+      "file_lines",
+      expect.objectContaining({ reviewId: 17, number: 1, path: "src/a.rs", from: 1, to: 4 }),
+    );
+    expect(screen.queryByRole("button", { name: /lines above/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Show 7 more lines below/ })).toBeTruthy();
+  });
+
+  it("offers no lines below a hunk that ends the file", async () => {
+    const last = { ...hunk("s", significant()), new_start: 12, old_start: 12, text: "-old\n+line 12\n" };
+    answer({
+      list_reviews: [review(18, "First")],
+      get_revision: revision([file("src/a.rs", [last])]),
+      file_lines: { lines: [], total: 12 },
+    });
+    render(App);
+
+    await screen.findByRole("button", { name: /Show 11 more lines above/ });
+    expect(screen.queryByRole("button", { name: /lines below/ })).toBeNull();
+  });
+
   it("removes an inline comment", async () => {
     const commented = [file("src/a.rs", [{ ...hunk("s", significant()), comment: "Check this" }])];
     answer({ list_reviews: [review(16, "First")], get_revision: revision(commented) });

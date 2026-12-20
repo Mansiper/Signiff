@@ -33,11 +33,14 @@ Signiff collects finished work for the user to review later.
 At the start of a task call `get_feedback` and address pending feedback first, then call \
 `ack_feedback` for what you handled (or pass its ids as `feedback_ids` to `publish_review`).
 When a task is finished (including after a merge) call `publish_review` with:
+- `source`: prefer the local branch (`kind: branch`, against its base) when it exists locally. A \
+`pr` source fetches from GitHub first and can be slow or hang.
 - `task`: the title and 1-3 sentences on what the task was and why.
 - `file_annotations`: one note for every changed file (`git diff --stat` lists them); no \
 `get_diff` needed. `significant` = changes behaviour: a short `what` and a `why`. `refactor` = no \
 behaviour change: what exactly was done. A change that needs its own note: add `line`, or use \
-`annotations` by hunk ID from `get_diff`. Do not skip hunks; if unsure use `significant`. For test \
+`annotations` by hunk ID from `get_diff` (`outline: true` is enough to pick IDs). The result lists \
+`unexplained_where` (`path:first-last`) for hunks still without a note. Do not skip hunks; if unsure use `significant`. For test \
 files a short, general `what` is enough, unless the task itself was about tests.
 - `reading_order`: steps from the simplest, foundational changes (new types, schemas) to the most \
 complex logic, so the reviewer understands the lower layers first.";
@@ -52,6 +55,10 @@ mod params {
         pub source: SourceSpec,
         /// Pagination cursor from the previous page.
         pub cursor: Option<String>,
+        /// Only the outline: per file its status and per hunk its ID, new line range and
+        /// added/removed counts, without the text. Much smaller; enough to pick hunk IDs.
+        #[serde(default)]
+        pub outline: bool,
     }
 
     #[derive(Deserialize, JsonSchema)]
@@ -136,7 +143,10 @@ impl SigniffServer {
 
 #[tool_router]
 impl SigniffServer {
-    #[tool(description = "Diff of a source with stable hunk IDs. Call before annotating.")]
+    #[tool(
+        description = "Diff of a source with stable hunk IDs. Usually not needed: annotate by \
+file (and line) in `publish_review`. Use `outline` for a small overview without the text."
+    )]
     async fn get_diff(&self, Parameters(input): Parameters<params::GetDiff>) -> CallToolResult {
         match get_diff(&self.data_dir, &input) {
             Ok(page) => CallToolResult::structured(page),
@@ -254,6 +264,25 @@ struct DiffPage<'a> {
     next_cursor: Option<String>,
 }
 
+fn outline(file: &FileDiff) -> Value {
+    let hunks: Vec<Value> = file
+        .hunks
+        .iter()
+        .map(|h| {
+            let count = |prefix| h.text.lines().filter(|l| l.starts_with(prefix)).count();
+            json!({
+                "id": h.id,
+                "new_start": h.new_start,
+                "new_lines": h.new_lines,
+                "added": count('+'),
+                "removed": count('-'),
+                "header": h.header,
+            })
+        })
+        .collect();
+    json!({ "path": file.path, "status": file.status, "hunks": hunks })
+}
+
 fn get_diff(data_dir: &Path, input: &params::GetDiff) -> anyhow::Result<Value> {
     let conn = db::open(data_dir)?;
     pr::prepare_github(&conn, data_dir, &input.repo, &input.source)?;
@@ -271,6 +300,13 @@ fn get_diff(data_dir: &Path, input: &params::GetDiff) -> anyhow::Result<Value> {
             start.parse().context("invalid `cursor`")?
         }
     };
+    if input.outline {
+        return Ok(json!({
+            "base_sha": snapshot.base.to_string(),
+            "head_sha": head_sha,
+            "files": files.iter().map(outline).collect::<Vec<_>>(),
+        }));
+    }
     let (page, next) = diff::page(&files, start, PAGE_BYTES);
     Ok(serde_json::to_value(DiffPage {
         base_sha: snapshot.base.to_string(),

@@ -305,3 +305,7 @@ export function repoName(repo: string): string {
   const isPath = repo.startsWith("/") || repo.includes("\\") || /^[A-Za-z]:/.test(repo);
   return isPath ? (repo.split(/[\\/]/).filter(Boolean).pop() ?? repo) : repo;
 }
+
+/** Lines `from..=to` of a file at the head of a revision, and the number of lines of the file. */
+export const fileLines = (reviewId: number, number: number, path: string, from: number, to: number) =>
+  invoke<{ lines: string[]; total: number }>("file_lines", { reviewId, number, path, from, to });

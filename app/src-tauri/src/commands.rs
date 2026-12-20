@@ -45,6 +45,18 @@ pub fn get_revision(review_id: i64, number: Option<i64>) -> Result<Option<Revisi
     })
 }
 
+/// Lines `from..=to` of a file at the head of a revision (for "show more" around a hunk).
+#[tauri::command(async)]
+pub fn file_lines(
+    review_id: i64,
+    number: i64,
+    path: String,
+    from: u32,
+    to: u32,
+) -> Result<view::FileLines, String> {
+    with_db(|conn, _| view::file_lines(conn, review_id, number, &path, from, to))
+}
+
 #[tauri::command(async)]
 pub fn set_viewed(
     review_id: i64,

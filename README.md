@@ -15,10 +15,11 @@ It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
   hunk has its own **Comment** and **Viewed**.
 - **Filters:** Significant / Refactor / Unexplained hide a kind of hunk; Alt+click shows only
   that kind.
+- **More context:** under or above a hunk, *Show N more lines* reveals the unchanged lines around it (read from the reviewed commit); *Show whole file* in the file header shows the entire file, *Show only changes* goes back.
 - **Actions:** *Send back to agent*, *Mark reviewed* and *Commit* / *Merge* are in the header;
   the rest (discard, revert, close, undo, history) are under **⋯**.
 - **Keys:** `j`/`k` next/previous significant hunk, `n` next step, `t` next tab, `v` viewed,
-  `r` mark reviewed, Alt+Tab / Alt+Shift+Tab (Ctrl+Tab on Windows) next / previous tab, `Ctrl+W` closes the tab (marks it reviewed), `Esc` closes Settings, the revision comparison and menus. Hover a button
+  `r` mark reviewed, Alt+Tab / Alt+Shift+Tab (Ctrl+Tab on Windows) next / previous tab, `Ctrl+W` closes the tab (marks it reviewed), `Esc` closes Settings, the revision comparison and menusб `Ctrl+S` saves Settings. Hover a button
   to see its key.
 - **Settings** (gear): theme (system, light, dark, high contrast), split or unified diffs, code
   font (name, size, ligatures; Ctrl +/−/0 or Ctrl+wheel change the size), notifications,

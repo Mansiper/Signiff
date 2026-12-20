@@ -112,6 +112,9 @@ pub struct Coverage {
     pub annotated: usize,
     pub total: usize,
     pub unexplained_hunk_ids: Vec<String>,
+    /// The same hunks as `path:first-last` (new lines), so a missing note can be added by file
+    /// and line without reading the diff.
+    pub unexplained_where: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -316,10 +319,14 @@ fn save(
     git::pin(&git, &format!("{review_id}/{number}"), snapshot)?;
     tx.commit()?;
 
-    let unexplained: Vec<String> = hunks
+    let missing: Vec<&(&str, &Hunk)> = hunks
         .iter()
         .filter(|(_, h)| !merged.annotations.contains_key(h.id.as_str()))
-        .map(|(_, h)| h.id.clone())
+        .collect();
+    let unexplained: Vec<String> = missing.iter().map(|(_, h)| h.id.clone()).collect();
+    let unexplained_where: Vec<String> = missing
+        .iter()
+        .map(|(path, h)| format!("{path}:{}", hunk_lines(h)))
         .collect();
     Ok(Published {
         review_id,
@@ -328,6 +335,7 @@ fn save(
             annotated: hunks.len() - unexplained.len(),
             total: hunks.len(),
             unexplained_hunk_ids: unexplained,
+            unexplained_where,
         },
         warnings,
     })
@@ -354,6 +362,16 @@ fn address_feedback(
         .iter()
         .map(|id| format!("`feedback_ids`: no feedback {id} for this review"))
         .collect())
+}
+
+/// `first-last` of the new side (the old side for a pure deletion).
+fn hunk_lines(hunk: &Hunk) -> String {
+    let (start, count) = if hunk.new_lines > 0 {
+        (hunk.new_start, hunk.new_lines)
+    } else {
+        (hunk.old_start, hunk.old_lines)
+    };
+    format!("{start}-{}", start + count.saturating_sub(1))
 }
 
 /// Turns annotations by file or line into annotations by hunk, for the hunks the agent did not
@@ -390,7 +408,14 @@ fn expand_file_annotations(review: &NewReview, files: &[FileDiff]) -> Result<New
             .iter()
             .find(|h| inside(h.new_start, h.new_lines))
             .or_else(|| file.hunks.iter().find(|h| inside(h.old_start, h.old_lines)))
-            .with_context(|| format!("no hunk of {} holds line {line}", a.path))?;
+            .with_context(|| {
+                let ranges: Vec<String> = file.hunks.iter().map(hunk_lines).collect();
+                format!(
+                    "no hunk of {} holds line {line} (hunks: {})",
+                    a.path,
+                    ranges.join(", ")
+                )
+            })?;
         if taken.insert(hunk.id.clone()) {
             out.annotations.push(annotation(&hunk.id, a));
         }
@@ -934,6 +959,8 @@ mod tests {
         assert_eq!(published.coverage.annotated, 1);
         assert_eq!(published.coverage.total, 2);
         assert_eq!(published.coverage.unexplained_hunk_ids, [ids[1].clone()]);
+        assert_eq!(published.coverage.unexplained_where.len(), 1);
+        assert!(published.coverage.unexplained_where[0].contains(':'));
         assert!(
             setup
                 .repo
@@ -1025,7 +1052,8 @@ mod tests {
         );
 
         review.file_annotations = vec![file_note("a.txt", Some(39), "Far away")];
-        assert!(setup.publish(&review).is_err());
+        let error = setup.publish(&review).unwrap_err().to_string();
+        assert!(error.contains("hunks: "), "{error}");
 
         review.file_annotations = vec![
             file_note("a.txt", None, "Once"),
