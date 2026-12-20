@@ -279,28 +279,26 @@ describe("review", () => {
     expect(screen.queryByRole("button", { name: /lines below/ })).toBeNull();
   });
 
-  it("shows one block on the whole window until Esc or Back", async () => {
+  it("shows the whole review pane on the window until Esc or Back", async () => {
     answer({
       list_reviews: [review(19, "First")],
       get_revision: revision([file("src/a.rs", [hunk("s", significant("Only this"))])]),
     });
-    render(App);
+    const { container } = render(App);
+    const pane = async () => {
+      await screen.findByText("Only this");
+      return container.querySelector(".diffs")!;
+    };
     await fireEvent.click(await screen.findByRole("button", { name: "Full screen" }));
-
-    const overlay = await screen.findByRole("dialog", { name: "src/a.rs" });
-    expect(overlay.textContent).toContain("Only this");
+    expect((await pane()).classList.contains("fullscreen")).toBe(true);
 
     await fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
+    expect((await pane()).classList.contains("fullscreen")).toBe(false);
 
     await fireEvent.keyDown(window, { key: "f" });
-    expect(await screen.findByRole("dialog", { name: "src/a.rs" })).toBeTruthy();
-    await fireEvent.keyDown(window, { key: "f" });
-    expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
-
-    await fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
-    await fireEvent.click(await screen.findByRole("button", { name: "Back to review" }));
-    expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
+    expect((await pane()).classList.contains("fullscreen")).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Back to review" }));
+    expect((await pane()).classList.contains("fullscreen")).toBe(false);
   });
 
   it("removes an inline comment", async () => {
