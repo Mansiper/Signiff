@@ -97,7 +97,7 @@
 </script>
 
 <div class="clip">
-  {#key [split, codeFont.size, codeFont.family, codeFont.ligatures].join("|")}
+  {#key [split, codeFont.size, codeFont.family, codeFont.ligatures, hunk.new_start, hunk.new_lines].join("|")}
     <div class="diff" style:margin-bottom="-{LINE}px" {@attach diff}></div>
   {/key}
 </div>

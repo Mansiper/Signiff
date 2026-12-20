@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 import {
   allKinds,
   counts,
+  extend,
   isSignificantRow,
   isStepRow,
   neighbour,
   progress,
   rowOf,
+  room,
   rows,
   sections,
   sides,
+  wholeFile,
   sortReviews,
   treeCompare,
 } from "./display";
@@ -241,5 +244,49 @@ describe("neighbour", () => {
     const first = rowOf(withSteps, "1");
     const next = neighbour(withSteps, isStepRow, first, 1);
     expect(next?.type === "step" && next.title).toBe("Two");
+  });
+});
+
+describe("context around hunks", () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `l${i + 1}`);
+  const hunk = (id: string, start: number, count: number, text: string) => ({
+    id,
+    old_start: start,
+    old_lines: count,
+    new_start: start,
+    new_lines: count,
+    text,
+  });
+  // Lines 10-11 and 20-21 changed (one line replaced by one).
+  const hunks = [hunk("a", 10, 2, "-x\n+l10\n l11\n"), hunk("b", 20, 2, " l20\n-y\n+l21\n")];
+
+  it("limits the room by the neighbours and the file ends", () => {
+    expect(room(hunks, 0, {}, 30)).toEqual({ above: 9, below: 8 });
+    expect(room(hunks, 1, {}, 30)).toEqual({ above: 8, below: 9 });
+    expect(room(hunks, 0, { a: { above: 4, below: 5 }, b: { above: 3, below: 0 } }, 30)).toEqual({
+      above: 5,
+      below: 0,
+    });
+    expect(room(hunks, 1, {}, Infinity).below).toBe(Infinity);
+  });
+
+  it("adds unchanged lines on both sides", () => {
+    const more = extend(hunks[0], lines, { above: 2, below: 1 });
+    expect(more.text).toBe(" l8\n l9\n-x\n+l10\n l11\n l12\n");
+    expect([more.new_start, more.new_lines, more.old_start, more.old_lines]).toEqual([8, 5, 8, 5]);
+    expect(extend(hunks[0], lines)).toBe(hunks[0]);
+    expect(extend(hunks[0], lines, { above: 99, below: 99 }).new_start).toBe(1);
+    expect(extend(hunks[1], lines, { above: 0, below: 99 }).new_lines).toBe(11);
+  });
+
+  it("shows a deletion where it happened", () => {
+    const gone = { ...hunk("c", 5, 1, "-x\n"), new_start: 4, new_lines: 0 };
+    const more = extend(gone, lines, { above: 1, below: 1 });
+    expect(more.text).toBe(" l4\n-x\n l5\n");
+    expect([more.new_start, more.new_lines]).toEqual([4, 2]);
+  });
+
+  it("fills every gap for the whole file", () => {
+    expect(wholeFile(hunks, 30)).toEqual({ a: { above: 9, below: 0 }, b: { above: 8, below: 9 } });
   });
 });

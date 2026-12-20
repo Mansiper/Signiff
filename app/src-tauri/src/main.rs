@@ -120,6 +120,7 @@ fn main() {
             commands::mark_opened,
             commands::get_revision,
             commands::set_viewed,
+            commands::file_lines,
             commands::new_version,
             commands::get_changes,
             commands::action_bar,
