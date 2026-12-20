@@ -50,6 +50,18 @@ runs.
 `signiff-mcp` works without the app and without a desktop session: it stores the review, and
 starts the app in the tray (or waits, per setting) so you can see it.
 
+### Reviews from another computer (optional)
+
+By default `signiff-mcp` is local (stdio, no authorization). To accept reviews from other
+machines run `signiff-mcp --listen 0.0.0.0:7777` on the reviewer's computer and forward the port.
+Every request needs `Authorization: Bearer <token>`: the token is in `remote-token` in the data
+directory (created on first start) or set `SIGNIFF_REMOTE_TOKEN` (16+ characters). The traffic is
+not encrypted, so put TLS (a reverse proxy or tunnel) in front of a public port. Remote agents can
+only use `owner/name` of a repo you have already cloned and `pr` sources (push a branch and open a
+pull request); paths, worktrees and local branches are refused, and `ack_feedback` and
+`get_review_status` are local only (pass `feedback_ids` to `publish_review` instead). Point the agent's MCP client at
+`http://<host>:7777/` with that header.
+
 ## Build from source
 
 Needs Rust (stable), Node 22 and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
