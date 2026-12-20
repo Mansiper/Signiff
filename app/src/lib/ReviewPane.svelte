@@ -501,7 +501,10 @@
         goTo(neighbour(diffRows, isStepRow, cursor, 1));
         break;
       case "f": {
-        const row = diffRows.find((r) => r.key === cursor);
+        // The hunk under the cursor, else the first one.
+        const row =
+          diffRows.find((r) => r.key === cursor && r.type === "hunk") ??
+          diffRows.find((r) => r.type === "hunk");
         if (row?.type === "hunk") fullId = row.hunk.id;
         break;
       }

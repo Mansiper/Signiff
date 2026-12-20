@@ -293,6 +293,11 @@ describe("review", () => {
     await fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
 
+    await fireEvent.keyDown(window, { key: "f" });
+    expect(await screen.findByRole("dialog", { name: "src/a.rs" })).toBeTruthy();
+    await fireEvent.keyDown(window, { key: "f" });
+    expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
+
     await fireEvent.click(screen.getByRole("button", { name: "Full screen" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Back to review" }));
     expect(screen.queryByRole("dialog", { name: "src/a.rs" })).toBeNull();
