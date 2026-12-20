@@ -18,6 +18,7 @@
   "state_closed": "closed",
   "state_sent_back": "sent back",
   "revision": "Revision",
+  "branch": "Branch",
   "since_previous": "Changes since previous revision",
   "new_version": "New version available.",
   "show_changes": "Show changes",

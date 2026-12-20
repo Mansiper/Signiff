@@ -73,6 +73,8 @@
   /** Text of the inline comments being written; a key means that hunk is being edited. */
   let drafts = $state<Record<string, string>>({});
   let sendBack = $state<FeedbackKind>();
+  /** The reviewed branch, as the action bar reports it. */
+  let branch = $state<string | null>(null);
 
   // The component is recreated for every tab, so the initial value is enough.
   // svelte-ignore state_referenced_locally
@@ -680,6 +682,12 @@
                 {/each}
               </select>
             </label>
+            {#if branch}
+              <span class="chip" title={m.branch()}>
+                {m.branch()}
+                <strong class="branch">{branch}</strong>
+              </span>
+            {/if}
             {#if revision.number > 1}
               <button class="chip" onclick={() => showChanges(revision!.number - 1, revision!.number)}>
                 {m.since_previous()}
@@ -706,6 +714,7 @@
           onchanged={changed}
           onload={loadNewRevision}
           onhandoff={() => (sendBack = "conflict")}
+          onbranch={(name) => (branch = name)}
         />
       </div>
     </div>
@@ -991,6 +1000,11 @@
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--muted);
+  }
+
+  .chip .branch {
+    color: var(--text);
+    font: 600 13px ui-monospace, "Cascadia Code", monospace;
   }
 
   .chip select {
