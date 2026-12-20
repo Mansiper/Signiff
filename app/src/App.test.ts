@@ -73,6 +73,18 @@ describe("inbox", () => {
     });
   });
 
+  it("deletes a review from the list after a second click", async () => {
+    answer({ list_reviews: [review(2, "Second"), review(1, "First")] });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "List" }));
+
+    await fireEvent.click((await screen.findAllByRole("button", { name: "Delete" }))[0]);
+    expect(tauri.invoke).not.toHaveBeenCalledWith("delete_review", expect.anything());
+    await fireEvent.click(await screen.findByRole("button", { name: "Yes, delete" }));
+
+    expect(tauri.invoke).toHaveBeenCalledWith("delete_review", { reviewId: 2 });
+  });
+
   it("moves finished tabs to the archive", async () => {
     answer({ list_reviews: [review(2, "Done", { state: "merged" }), review(1, "Open")] });
     render(App);

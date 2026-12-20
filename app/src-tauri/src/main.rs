@@ -99,6 +99,22 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     result.map_err(|e| e.to_string())
 }
 
+/// Deletes a review from the database (and its refs); the tray badge follows.
+#[tauri::command(async)]
+fn delete_review(app: AppHandle, review_id: i64) -> Result<(), String> {
+    let run = || -> Result<()> {
+        let conn = db::open(&paths::data_dir()?)?;
+        retention::delete_review(&conn, review_id)?;
+        let unread = reviews::list(&conn)?
+            .iter()
+            .filter(|r| r.state == "unread")
+            .count();
+        tray::set_unread(&app, unread);
+        Ok(())
+    };
+    run().map_err(|e| format!("{e:#}"))
+}
+
 fn main() {
     tauri::Builder::default()
         // Must be the first plugin: a second launch only raises the running app.
@@ -148,6 +164,7 @@ fn main() {
             smoke::smoke_mode,
             smoke::smoke_pass,
             set_autostart,
+            delete_review,
             autostart_enabled,
         ])
         .setup(|app| {

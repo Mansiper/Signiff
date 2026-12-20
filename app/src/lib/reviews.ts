@@ -84,6 +84,8 @@ export interface Revision {
 }
 
 export const listReviews = () => invoke<Review[]>("list_reviews");
+/** Deletes a review from the database for good. */
+export const deleteReview = (reviewId: number) => invoke<void>("delete_review", { reviewId });
 export const markOpened = (reviewId: number) => invoke<void>("mark_opened", { reviewId });
 
 /** `null` when the review has no diff. Without `number`, the latest revision. */
