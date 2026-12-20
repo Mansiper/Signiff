@@ -88,7 +88,7 @@ fn autostart_enabled(app: AppHandle) -> Result<bool, String> {
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
     let launch = app.autolaunch();
     // Disabling an entry that does not exist is an error on some platforms.
-    if launch.is_enabled().map_err(|e| e.to_string())? == enabled {
+    if launch.is_enabled().ok() == Some(enabled) {
         return Ok(());
     }
     let result = if enabled {
