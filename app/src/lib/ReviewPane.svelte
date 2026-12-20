@@ -609,6 +609,23 @@
   </div>
 {/snippet}
 
+{#snippet viewControls()}
+  <label class="whitespace">
+    <input type="checkbox" bind:checked={showWhitespace} />
+    {m.show_whitespace()}
+  </label>
+  {#if !compare && order === "reading" && steps.length}
+    <span class="switch">
+      <button aria-pressed={!bySteps} onclick={() => (bySteps = false)}>{m.mode_full()}</button>
+      <button aria-pressed={bySteps} onclick={() => (bySteps = true)}>{m.mode_steps()}</button>
+    </span>
+  {/if}
+  <span class="switch">
+    <button aria-pressed={!split} onclick={() => setSplit(false)}>{m.unified()}</button>
+    <button aria-pressed={split} onclick={() => setSplit(true)}>{m.split()}</button>
+  </span>
+{/snippet}
+
 {#snippet fileHead(file: DiffFile)}
   {@const stat = stats(file)}
   <h2 class="filehead">
@@ -777,20 +794,7 @@
           {m.full_screen()}
         </button>
       {/if}
-      <label class="whitespace">
-        <input type="checkbox" bind:checked={showWhitespace} />
-        {m.show_whitespace()}
-      </label>
-      {#if !compare && order === "reading" && steps.length}
-        <span class="switch">
-          <button aria-pressed={!bySteps} onclick={() => (bySteps = false)}>{m.mode_full()}</button>
-          <button aria-pressed={bySteps} onclick={() => (bySteps = true)}>{m.mode_steps()}</button>
-        </span>
-      {/if}
-      <span class="switch">
-        <button aria-pressed={!split} onclick={() => setSplit(false)}>{m.unified()}</button>
-        <button aria-pressed={split} onclick={() => setSplit(true)}>{m.split()}</button>
-      </span>
+      {@render viewControls()}
     </div>
 
     {#if compare}
@@ -851,9 +855,12 @@
 
         <div class="diffs" class:fullscreen bind:this={pane}>
           {#if fullscreen}
-            <button class="leave" title="{m.back()} (Esc)" onclick={() => (fullscreen = false)}>
-              {m.back()}
-            </button>
+            <div class="fullbar">
+              <button title="{m.back()} (Esc)" onclick={() => (fullscreen = false)}>
+                {m.back()}
+              </button>
+              {@render viewControls()}
+            </div>
           {/if}
           {#if stepping && stepRow?.type === "step"}
             <div class="stepbar">
@@ -1345,11 +1352,23 @@
     background: var(--bg);
   }
 
-  .leave {
+  .fullbar {
     position: fixed;
-    top: 10px;
-    right: 24px;
+    top: 0;
+    left: 0;
+    right: 0;
     z-index: 51;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 13px;
+  }
+
+  .fullbar label {
+    color: var(--muted);
   }
 
   .stepbar {
