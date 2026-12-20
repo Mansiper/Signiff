@@ -15,6 +15,7 @@
   } from "./lib/reviews";
   import About from "./lib/About.svelte";
   import ReviewPane from "./lib/ReviewPane.svelte";
+  import icon from "./lib/icon.png";
   import Settings from "./lib/Settings.svelte";
   import Wizard from "./lib/Wizard.svelte";
   import { watchForSmokeTest } from "./lib/smoke";
@@ -292,11 +293,7 @@
   <div class="top">
     {#if !showTabs && view !== "list"}
     <span class="brand">
-      <!-- Placeholder logo: replace the SVG with the real mark. -->
-      <svg class="logo" viewBox="0 0 28 28" width="28" height="28" role="img" aria-label="Logo">
-        <rect width="28" height="28" rx="7" fill="var(--accent)" />
-        <path d="M8 19 14 9l6 10z" fill="none" stroke="var(--on-accent)" stroke-width="2" stroke-linejoin="round" />
-      </svg>
+      <img class="logo" src={icon} width="28" height="28" alt="" />
       <strong>{m.app_name()}</strong>
     </span>
     {/if}
@@ -710,6 +707,9 @@
     flex: 1;
   }
 
+  .logo {
+    border-radius: 7px;
+  }
   .brand {
     display: flex;
     align-items: center;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { m } from "./paraglide/messages.js";
+  import icon from "./icon.png";
   import { openLink } from "./reviews";
 
   interface Props {
@@ -24,7 +25,10 @@
 <svelte:window onkeydown={(event) => event.key === "Escape" && onclose()} />
 
 <section class="about">
-  <h1>{m.about_title()}</h1>
+  <header>
+    <h1>{m.about_title()}</h1>
+    <img class="icon" src={icon} alt="" />
+  </header>
   <p>{m.about_text()}</p>
   <p class="links">
     <button class="primary" onclick={() => follow(DONATE)}>{m.about_donate()}</button>
@@ -39,6 +43,20 @@
   .about {
     max-width: 560px;
     padding: 0 24px 24px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  h1 {
+    margin: 0;
+  }
+  .icon {
+    height: 1.2em;
+    width: auto;
+    font-size: 2em;
+    border-radius: 20%;
   }
   .links {
     display: flex;
