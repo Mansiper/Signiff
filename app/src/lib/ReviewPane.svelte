@@ -69,10 +69,14 @@
   // The default comes from the settings; a switch in the toolbar changes the setting itself.
   let split = $state(false);
   let cursor = $state<string>();
+  /** The diff pane (every step and block of the review) fills the whole window; `f`, Esc. */
+  let fullscreen = $state(false);
   let pane = $state<HTMLElement>();
   /** Text of the inline comments being written; a key means that hunk is being edited. */
   let drafts = $state<Record<string, string>>({});
   let sendBack = $state<FeedbackKind>();
+  /** The reviewed branch, as the action bar reports it. */
+  let branch = $state<string | null>(null);
 
   // The component is recreated for every tab, so the initial value is enough.
   // svelte-ignore state_referenced_locally
@@ -444,6 +448,15 @@
 
   function keydown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
+    if (
+      event.key === "Escape" &&
+      fullscreen &&
+      !sendBack &&
+      !target?.closest("input, textarea, select, [contenteditable], dialog")
+    ) {
+      fullscreen = false;
+      return;
+    }
     if (event.key === "Escape" && compare && !sendBack && !target?.closest("dialog")) {
       compare = undefined;
       return;
@@ -480,6 +493,9 @@
         break;
       case "n":
         goTo(neighbour(diffRows, isStepRow, cursor, 1));
+        break;
+      case "f":
+        fullscreen = !fullscreen;
         break;
       case "v": {
         const row = diffRows.find((r) => r.key === cursor);
@@ -593,6 +609,53 @@
   </div>
 {/snippet}
 
+{#snippet toolbarItems()}
+  {#if !compare}
+    {#each kinds as [kind, label] (kind)}
+      <button
+        class="filter {kind}"
+        aria-pressed={filters[kind]}
+        title={m.filter_hint()}
+        onclick={(event) => filter(kind, event.altKey)}
+      >
+        {label()} <span class="n">{count[kind]}</span>
+      </button>
+    {/each}
+    <span class="progress">
+      <progress max={viewed.total || 1} value={viewed.viewed}></progress>
+      {m.progress({ viewed: viewed.viewed, total: viewed.total })}
+    </span>
+  {/if}
+  {#if !compare}
+    <button
+      class="fullscreen-toggle"
+      aria-pressed={fullscreen}
+      title={fullscreen ? `${m.back()} (Esc)` : `${m.full_screen()} (F)`}
+      onclick={() => (fullscreen = !fullscreen)}
+    >
+      {fullscreen ? m.back() : m.full_screen()}
+    </button>
+  {/if}
+  {@render viewControls()}
+{/snippet}
+
+{#snippet viewControls()}
+  <label class="whitespace">
+    <input type="checkbox" bind:checked={showWhitespace} />
+    {m.show_whitespace()}
+  </label>
+  {#if !compare && order === "reading" && steps.length}
+    <span class="switch">
+      <button aria-pressed={!bySteps} onclick={() => (bySteps = false)}>{m.mode_full()}</button>
+      <button aria-pressed={bySteps} onclick={() => (bySteps = true)}>{m.mode_steps()}</button>
+    </span>
+  {/if}
+  <span class="switch">
+    <button aria-pressed={!split} onclick={() => setSplit(false)}>{m.unified()}</button>
+    <button aria-pressed={split} onclick={() => setSplit(true)}>{m.split()}</button>
+  </span>
+{/snippet}
+
 {#snippet fileHead(file: DiffFile)}
   {@const stat = stats(file)}
   <h2 class="filehead">
@@ -680,6 +743,12 @@
                 {/each}
               </select>
             </label>
+            {#if branch}
+              <span class="chip" title={m.branch()}>
+                {m.branch()}
+                <strong class="branch">{branch}</strong>
+              </span>
+            {/if}
             {#if revision.number > 1}
               <button class="chip" onclick={() => showChanges(revision!.number - 1, revision!.number)}>
                 {m.since_previous()}
@@ -706,6 +775,7 @@
           onchanged={changed}
           onload={loadNewRevision}
           onhandoff={() => (sendBack = "conflict")}
+          onbranch={(name) => (branch = name)}
         />
       </div>
     </div>
@@ -727,38 +797,12 @@
   </header>
 
   {#if revision}
-    <div class="toolbar">
-      {#if !compare}
-        {#each kinds as [kind, label] (kind)}
-          <button
-            class="filter {kind}"
-            aria-pressed={filters[kind]}
-            title={m.filter_hint()}
-            onclick={(event) => filter(kind, event.altKey)}
-          >
-            {label()} <span class="n">{count[kind]}</span>
-          </button>
-        {/each}
-        <span class="progress">
-          <progress max={viewed.total || 1} value={viewed.viewed}></progress>
-          {m.progress({ viewed: viewed.viewed, total: viewed.total })}
-        </span>
-      {/if}
-      <label class="whitespace">
-        <input type="checkbox" bind:checked={showWhitespace} />
-        {m.show_whitespace()}
-      </label>
-      {#if !compare && order === "reading" && steps.length}
-        <span class="switch">
-          <button aria-pressed={!bySteps} onclick={() => (bySteps = false)}>{m.mode_full()}</button>
-          <button aria-pressed={bySteps} onclick={() => (bySteps = true)}>{m.mode_steps()}</button>
-        </span>
-      {/if}
-      <span class="switch">
-        <button aria-pressed={!split} onclick={() => setSplit(false)}>{m.unified()}</button>
-        <button aria-pressed={split} onclick={() => setSplit(true)}>{m.split()}</button>
-      </span>
-    </div>
+    <!-- In full screen the same items are in the pane's own bar. -->
+    {#if !fullscreen}
+      <div class="toolbar">
+        {@render toolbarItems()}
+      </div>
+    {/if}
 
     {#if compare}
       <div class="diffs compare">
@@ -811,19 +855,22 @@
                   <span>{m.other_changes()}</span>
                 {/if}
               </h3>
-              {#if section.step?.note}<p class="muted">{section.step.note}</p>{/if}
             {/if}
             <ul class:indent={order === "reading"}>{@render changeList(section.files)}</ul>
           {/each}
         </nav>
 
-        <div class="diffs" bind:this={pane}>
+        <div class="diffs" class:fullscreen bind:this={pane}>
+          {#if fullscreen}
+            <div class="fullbar">
+              {@render toolbarItems()}
+            </div>
+          {/if}
           {#if stepping && stepRow?.type === "step"}
             <div class="stepbar">
               <div>
                 <p class="eyebrow">{m.step_of({ number: stepIndex + 1, total: stepStarts.length })}</p>
                 <h2 class="step">{stepRow.title ?? m.other_changes()}</h2>
-                {#if stepRow.note}<p class="muted">{stepRow.note}</p>{/if}
               </div>
               <span class="buttons">
                 <button
@@ -850,7 +897,6 @@
                   <h2 class="step">
                     {row.number ? `${row.number}. ${row.title}` : m.other_changes()}
                   </h2>
-                  {#if row.note}<p class="muted">{row.note}</p>{/if}
                 {/if}
               {:else if row.type === "file"}
                 {@render fileHead(row.file)}
@@ -993,6 +1039,11 @@
     color: var(--muted);
   }
 
+  .chip .branch {
+    color: var(--text);
+    font: 600 13px ui-monospace, "Cascadia Code", monospace;
+  }
+
   .chip select {
     padding: 0;
     border: 0;
@@ -1064,8 +1115,7 @@
   .url,
   .what,
   .why,
-  .collapsed span,
-  nav p {
+  .collapsed span {
     overflow-wrap: anywhere;
   }
 
@@ -1296,6 +1346,34 @@
     min-width: 0;
     overflow: auto;
     padding: 20px 24px 48px;
+  }
+
+  .diffs.fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: var(--bg);
+  }
+
+  .fullbar {
+    position: sticky;
+    /* The pane's own top padding is 20px: the bar sits flush with the window. */
+    top: -20px;
+    z-index: 51;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    margin: -20px -24px 16px;
+    padding: 12px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .fullbar label,
+  .fullbar .progress {
+    color: var(--muted);
+    font-size: 13px;
   }
 
   .stepbar {

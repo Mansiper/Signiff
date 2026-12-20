@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use git2::Repository;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 const DAY: i64 = 24 * 60 * 60;
 const FINISHED: &str = "('reviewed', 'merged', 'reverted', 'closed')";
@@ -13,6 +13,30 @@ const FINISHED: &str = "('reviewed', 'merged', 'reverted', 'closed')";
 pub struct Pruned {
     pub reviews: usize,
     pub refs: usize,
+}
+
+/// Deletes a review for good, whatever its state: its rows and its `keep` and `backup` refs
+/// (so no Undo of its actions is left). Returns the number of refs removed.
+pub fn delete_review(conn: &Connection, id: i64) -> Result<usize> {
+    let path: Option<Option<String>> = conn
+        .query_row(
+            "SELECT p.local_path FROM reviews r JOIN repos p ON p.id = r.repo_id WHERE r.id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    remove(conn, id, path.flatten())
+}
+
+fn remove(conn: &Connection, id: i64, path: Option<String>) -> Result<usize> {
+    let mut refs = 0;
+    if let Some(repo) = path.and_then(|path| Repository::open(path).ok()) {
+        refs += delete_refs(&repo, &format!("refs/signiff/keep/{id}/*"), |_| true);
+        refs += delete_refs(&repo, &format!("refs/signiff/backup/{id}/*"), |_| true);
+    }
+    // Revisions, annotations, feedback and actions go with it (`ON DELETE CASCADE`).
+    conn.execute("DELETE FROM reviews WHERE id = ?1", [id])?;
+    Ok(refs)
 }
 
 /// Prunes everything older than `days` (0 keeps everything). A repo that is gone is skipped.
@@ -36,12 +60,7 @@ fn prune_at(conn: &Connection, days: u32, now: i64) -> Result<Pruned> {
         .query_map([cutoff], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, path) in old {
-        if let Some(repo) = path.and_then(|path| Repository::open(path).ok()) {
-            pruned.refs += delete_refs(&repo, &format!("refs/signiff/keep/{id}/*"), |_| true);
-            pruned.refs += delete_refs(&repo, &format!("refs/signiff/backup/{id}/*"), |_| true);
-        }
-        // Revisions, annotations, feedback and actions go with it (`ON DELETE CASCADE`).
-        conn.execute("DELETE FROM reviews WHERE id = ?1", [id])?;
+        pruned.refs += remove(conn, id, path)?;
         pruned.reviews += 1;
     }
 
@@ -156,6 +175,35 @@ mod tests {
         assert_eq!(count(&conn), 2);
         assert!(gits[0].find_reference(&keep(old)).is_err());
         assert!(gits[1].find_reference(&keep(recent)).is_ok());
+    }
+
+    #[test]
+    fn deletes_one_review_of_any_state_with_its_refs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut conn = db::open(dir.path()).unwrap();
+        let repos: Vec<TestRepo> = (0..2)
+            .map(|_| {
+                let repo = TestRepo::new();
+                repo.commit_file("a.txt", "a\n");
+                repo
+            })
+            .collect();
+        let [gone, kept] = [("gone", 0), ("kept", 1)]
+            .map(|(title, i)| review(&mut conn, &repos[i], title, "b.txt"));
+        let gits: Vec<_> = repos.iter().map(TestRepo::open).collect();
+        let keep = |id: i64| format!("refs/signiff/keep/{id}/1/head");
+        for (id, git) in [(gone, &gits[0]), (kept, &gits[1])] {
+            let head = git.head().unwrap().target().unwrap();
+            git.reference(&keep(id), head, true, "test").unwrap();
+        }
+
+        assert_eq!(delete_review(&conn, gone).unwrap(), 2);
+
+        assert_eq!(count(&conn), 1);
+        assert!(gits[0].find_reference(&keep(gone)).is_err());
+        assert!(gits[1].find_reference(&keep(kept)).is_ok());
+        // A review that is already gone is not an error.
+        assert_eq!(delete_review(&conn, gone).unwrap(), 0);
     }
 
     #[test]

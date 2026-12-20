@@ -16,9 +16,10 @@ It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
 - **Filters:** Significant / Refactor / Unexplained hide a kind of hunk; Alt+click shows only
   that kind.
 - **More context:** under or above a hunk, *Show N more lines* reveals the unchanged lines around it (read from the reviewed commit); *Show whole file* in the file header shows the entire file, *Show only changes* goes back.
+- **Delete:** in the list view a review can be deleted from the database for good (two clicks).
 - **Actions:** *Send back to agent*, *Mark reviewed* and *Commit* / *Merge* are in the header;
   the rest (discard, revert, close, undo, history) are under **⋯**.
-- **Keys:** `j`/`k` next/previous significant hunk, `n` next step, `t` next tab, `v` viewed,
+- **Keys:** `j`/`k` next/previous significant hunk, `n` next step, `t` next tab, `v` viewed, `f` shows the review (all its steps and blocks) on the whole window (`Esc` or Back returns),
   `r` mark reviewed, Alt+Tab / Alt+Shift+Tab (Ctrl+Tab on Windows) next / previous tab, `Ctrl+W` closes the tab (marks it reviewed), `Esc` closes Settings, the revision comparison and menusб `Ctrl+S` saves Settings. Hover a button
   to see its key.
 - **Settings** (gear): theme (system, light, dark, high contrast), split or unified diffs, code

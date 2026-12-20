@@ -1180,7 +1180,6 @@ mod tests {
             summary: "Why".into(),
             reading_order: vec![ReadingStep {
                 title: "Step".into(),
-                note: None,
                 files: vec!["f.txt".into()],
                 hunk_ids: Vec::new(),
             }],

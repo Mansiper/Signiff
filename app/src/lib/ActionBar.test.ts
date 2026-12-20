@@ -58,6 +58,23 @@ describe("action bar", () => {
     tauri.invoke.mockReset();
   });
 
+  it("reports the reviewed branch", async () => {
+    answer(bar({ branch: "feature/old" }));
+    const onbranch = vi.fn();
+    render(ActionBar, {
+      review: review(1, "Task"),
+      revision: 1,
+      old: false,
+      onchanged: vi.fn(),
+      onload: vi.fn(),
+      onbranch,
+    });
+
+    await button("Mark reviewed");
+
+    expect(onbranch).toHaveBeenLastCalledWith("feature/old");
+  });
+
   it("merges only after a confirmation that names the target", async () => {
     answer(bar({ merge_method: "squash" }), done);
     const { onchanged } = show();

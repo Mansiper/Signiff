@@ -73,6 +73,18 @@ describe("inbox", () => {
     });
   });
 
+  it("deletes a review from the list after a second click", async () => {
+    answer({ list_reviews: [review(2, "Second"), review(1, "First")] });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "List" }));
+
+    await fireEvent.click((await screen.findAllByRole("button", { name: "Delete" }))[0]);
+    expect(tauri.invoke).not.toHaveBeenCalledWith("delete_review", expect.anything());
+    await fireEvent.click(await screen.findByRole("button", { name: "Yes, delete" }));
+
+    expect(tauri.invoke).toHaveBeenCalledWith("delete_review", { reviewId: 2 });
+  });
+
   it("moves finished tabs to the archive", async () => {
     answer({ list_reviews: [review(2, "Done", { state: "merged" }), review(1, "Open")] });
     render(App);
@@ -165,7 +177,7 @@ describe("review", () => {
   });
 
   it("starts with the reading order when there is one", async () => {
-    const step = { title: "New entity", note: "Used below", files: ["src/b.rs"], hunk_ids: [] };
+    const step = { title: "New entity", files: ["src/b.rs"], hunk_ids: [] };
 
     await open(12, { reading_order: [step] });
 
@@ -177,8 +189,8 @@ describe("review", () => {
 
   it("reads one step at a time when By steps is chosen", async () => {
     const steps = [
-      { title: "First", note: null, files: ["src/b.rs"], hunk_ids: [] },
-      { title: "Second", note: null, files: ["src/a.rs"], hunk_ids: [] },
+      { title: "First", files: ["src/b.rs"], hunk_ids: [] },
+      { title: "Second", files: ["src/a.rs"], hunk_ids: [] },
     ];
     await open(15, { reading_order: steps });
 
@@ -277,6 +289,28 @@ describe("review", () => {
 
     await screen.findByRole("button", { name: /Show 11 more lines above/ });
     expect(screen.queryByRole("button", { name: /lines below/ })).toBeNull();
+  });
+
+  it("shows the whole review pane on the window until Esc or Back", async () => {
+    answer({
+      list_reviews: [review(19, "First")],
+      get_revision: revision([file("src/a.rs", [hunk("s", significant("Only this"))])]),
+    });
+    const { container } = render(App);
+    const pane = async () => {
+      await screen.findByText("Only this");
+      return container.querySelector(".diffs")!;
+    };
+    await fireEvent.click(await screen.findByRole("button", { name: "Full screen" }));
+    expect((await pane()).classList.contains("fullscreen")).toBe(true);
+
+    await fireEvent.keyDown(window, { key: "Escape" });
+    expect((await pane()).classList.contains("fullscreen")).toBe(false);
+
+    await fireEvent.keyDown(window, { key: "f" });
+    expect((await pane()).classList.contains("fullscreen")).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Back to review" }));
+    expect((await pane()).classList.contains("fullscreen")).toBe(false);
   });
 
   it("removes an inline comment", async () => {

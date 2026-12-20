@@ -129,15 +129,14 @@ pub fn revision(
 pub(crate) fn reading_order(conn: &Connection, revision_id: i64) -> Result<Vec<ReadingStep>> {
     Ok(conn
         .prepare(
-            "SELECT title, note, members_json FROM groups
+            "SELECT title, members_json FROM groups
              WHERE revision_id = ?1 AND kind = 'reading_step' ORDER BY order_index",
         )?
         .query_map([revision_id], |row| {
             let members: Value =
-                serde_json::from_str(&row.get::<_, String>(2)?).unwrap_or_default();
+                serde_json::from_str(&row.get::<_, String>(1)?).unwrap_or_default();
             Ok(ReadingStep {
                 title: row.get(0)?,
-                note: row.get(1)?,
                 files: strings(&members["files"]),
                 hunk_ids: strings(&members["hunk_ids"]),
             })
@@ -398,7 +397,6 @@ mod tests {
             summary: "S".into(),
             reading_order: vec![ReadingStep {
                 title: "Step".into(),
-                note: Some("Note".into()),
                 files: vec!["b.txt".into()],
                 hunk_ids: Vec::new(),
             }],

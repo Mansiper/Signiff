@@ -100,7 +100,6 @@ pub struct NewGroup {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReadingStep {
     pub title: String,
-    pub note: Option<String>,
     #[serde(default)]
     pub files: Vec<String>,
     #[serde(default)]
@@ -815,12 +814,11 @@ fn store(
     }
     for (index, step) in reading_order.iter().enumerate() {
         conn.execute(
-            "INSERT INTO groups (revision_id, kind, title, note, order_index, members_json)
-             VALUES (?1, 'reading_step', ?2, ?3, ?4, ?5)",
+            "INSERT INTO groups (revision_id, kind, title, order_index, members_json)
+             VALUES (?1, 'reading_step', ?2, ?3, ?4)",
             params![
                 revision_id,
                 step.title.trim(),
-                step.note,
                 index as i64,
                 json!({ "files": step.files, "hunk_ids": step.hunk_ids }).to_string()
             ],

@@ -5,6 +5,7 @@
   import { m } from "./lib/paraglide/messages.js";
   import {
     listReviews,
+    deleteReview,
     markOpened,
     onReviewsChanged,
     repoName,
@@ -37,6 +38,8 @@
   let view = $state<"tabs" | "list">("tabs");
   let sort = $state<SortKey>("time");
   let query = $state("");
+  /** The review in the list whose deletion waits for a second click. */
+  let deleting = $state<number>();
   /** Ids matching the search, or undefined without a search. */
   let hits = $state<Set<number>>();
 
@@ -103,6 +106,17 @@
         selectedId = next?.id;
         open(next);
       }
+      await refresh();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  async function remove(review: Review) {
+    deleting = undefined;
+    try {
+      await deleteReview(review.id);
+      if (selectedId === review.id) selectedId = undefined;
       await refresh();
     } catch (e) {
       error = String(e);
@@ -276,7 +290,7 @@
   {@const showTabs =
     !(view === "list" && shown.length) && !(hits && shown.length === 0) && !!selected && shown.length > 0}
   <div class="top">
-    {#if !showTabs}
+    {#if !showTabs && view !== "list"}
     <span class="brand">
       <!-- Placeholder logo: replace the SVG with the real mark. -->
       <svg class="logo" viewBox="0 0 28 28" width="28" height="28" role="img" aria-label="Logo">
@@ -400,6 +414,7 @@
           <th>{m.column_title()}</th>
           <th>{m.column_source()}</th>
           <th><button class="plain" aria-pressed={sort === "state"} onclick={() => (sort = "state")}>{m.sort_state()}</button></th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
@@ -428,6 +443,22 @@
             </td>
             <td>{sourceBadge(review.source)}</td>
             <td>{stateLabels[review.state]?.() ?? review.state}</td>
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+            <td
+              class="remove"
+              onclick={(event) => event.stopPropagation()}
+              onkeydown={(event) => event.stopPropagation()}
+            >
+              {#if deleting === review.id}
+                <span class="muted">{m.delete_confirm()}</span>
+                <button class="danger" onclick={() => remove(review)}>{m.delete_yes()}</button>
+                <button onclick={() => (deleting = undefined)}>{m.cancel()}</button>
+              {:else}
+                <button title={m.delete_review_title()} onclick={() => (deleting = review.id)}>
+                  {m.delete_review()}
+                </button>
+              {/if}
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -722,6 +753,21 @@
     padding: 4px 10px;
     text-align: left;
     border-bottom: 1px solid var(--border);
+  }
+
+  .list .remove {
+    white-space: nowrap;
+    text-align: right;
+  }
+
+  .list .remove button {
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+
+  .list .remove .danger {
+    border-color: var(--danger);
+    color: var(--danger);
   }
 
   .list tbody tr {

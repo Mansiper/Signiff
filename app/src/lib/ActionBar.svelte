@@ -33,8 +33,10 @@
     onload: () => void;
     /** The user wants to hand the conflict to the agent. */
     onhandoff?: () => void;
+    /** The reviewed branch, once the bar knows it (`null` for sources without one). */
+    onbranch?: (branch: string | null) => void;
   }
-  let { review, revision, old, onchanged, onload, onhandoff }: Props = $props();
+  let { review, revision, old, onchanged, onload, onhandoff, onbranch }: Props = $props();
 
   const labels: Record<ActionKind, () => string> = {
     merge: m.action_merge,
@@ -103,6 +105,7 @@
   let revertMode = $state<"local" | "pr">("local");
 
   const id = $derived(review.id);
+  $effect(() => onbranch?.(bar?.branch ?? null));
   const isPr = $derived(review.source.kind === "pr");
   /** The few actions shown as buttons; the rest wait in the "more" menu. */
   const shownKinds: ActionKind[] = ["mark_reviewed", "commit", "merge"];

@@ -53,7 +53,7 @@ export interface FileEntry {
 
 export interface Section {
   /** `null` for the tree, and for what the reading order does not list. */
-  step: { title: string; note: string | null; number: number } | null;
+  step: { title: string; number: number } | null;
   files: FileEntry[];
 }
 
@@ -83,7 +83,7 @@ export function sections(
   const result: Section[] = Array.from({ length: buckets + 1 }, (_, index) => ({
     step:
       index < buckets
-        ? { title: steps[index].title, note: steps[index].note, number: index + 1 }
+        ? { title: steps[index].title, number: index + 1 }
         : null,
     files: [],
   }));
@@ -121,7 +121,7 @@ export interface Member {
 }
 
 export type Row =
-  | { type: "step"; key: string; title: string | null; note: string | null; number?: number }
+  | { type: "step"; key: string; title: string | null; number?: number }
   | { type: "file"; key: string; file: DiffFile }
   | { type: "noise"; key: string; file: DiffFile; hunks: Hunk[] }
   | {
@@ -158,8 +158,8 @@ export function rows(list: Section[], groups: Group[]): Row[] {
   const reading = list.some((section) => section.step);
   list.forEach((section, sectionIndex) => {
     if (reading) {
-      const { title = null, note = null, number } = section.step ?? {};
-      result.push({ type: "step", key: `step-${sectionIndex}`, title, note, number });
+      const { title = null, number } = section.step ?? {};
+      result.push({ type: "step", key: `step-${sectionIndex}`, title, number });
     }
     for (const { file, hunks } of section.files) {
       const fileKey = `${sectionIndex}:${file.path}`;

@@ -23,7 +23,6 @@ const paths = (list: ReturnType<typeof sections>) =>
 
 const step = (title: string, files: string[], hunk_ids: string[] = []) => ({
   title,
-  note: null,
   files,
   hunk_ids,
 });
@@ -232,8 +231,8 @@ describe("neighbour", () => {
       sections(
         [file("a.rs", [hunk("1", significant())]), file("b.rs", [hunk("2", significant())])],
         [
-          { title: "One", note: null, files: ["a.rs"], hunk_ids: [] },
-          { title: "Two", note: null, files: ["b.rs"], hunk_ids: [] },
+          { title: "One", files: ["a.rs"], hunk_ids: [] },
+          { title: "Two", files: ["b.rs"], hunk_ids: [] },
         ],
         "reading",
         false,
