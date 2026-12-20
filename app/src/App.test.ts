@@ -247,10 +247,23 @@ describe("review", () => {
 
     expect(tauri.invoke).toHaveBeenCalledWith(
       "file_lines",
-      expect.objectContaining({ reviewId: 17, number: 1, path: "src/a.rs" }),
+      expect.objectContaining({ reviewId: 17, number: 1, path: "src/a.rs", from: 1, to: 4 }),
     );
     expect(screen.queryByRole("button", { name: /lines above/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Show 7 more lines below/ })).toBeTruthy();
+  });
+
+  it("offers no lines below a hunk that ends the file", async () => {
+    const last = { ...hunk("s", significant()), new_start: 12, old_start: 12, text: "-old\n+line 12\n" };
+    answer({
+      list_reviews: [review(18, "First")],
+      get_revision: revision([file("src/a.rs", [last])]),
+      file_lines: { lines: [], total: 12 },
+    });
+    render(App);
+
+    await screen.findByRole("button", { name: /Show 11 more lines above/ });
+    expect(screen.queryByRole("button", { name: /lines below/ })).toBeNull();
   });
 
   it("removes an inline comment", async () => {

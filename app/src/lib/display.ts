@@ -299,6 +299,9 @@ const first = (start: number, lines: number) => (lines > 0 ? start : start + 1);
 const newTop = (h: Range) => first(h.new_start, h.new_lines);
 const newBottom = (h: Range) => newTop(h) + h.new_lines - 1;
 
+/** The first and last line of the new file that the hunk shows. */
+export const bounds = (h: Range) => ({ top: newTop(h), bottom: newBottom(h) });
+
 /** How many lines can still be shown above and below hunk `i` of a file (hunks in file order).
  *  `total` is the length of the file, or `Infinity` while it is not known. */
 export function room(hunks: Range[], i: number, more: Record<string, More>, total: number): More {

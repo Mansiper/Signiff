@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { allKinds, extend, room, wholeFile, type Filters, type More, type Order } from "./display";
+  import { allKinds, bounds, extend, room, wholeFile, type Filters, type More, type Order } from "./display";
 
   /** What the user chose in each tab, kept while the app runs. */
   interface TabView {
@@ -118,7 +118,10 @@
   );
   /** Extra lines the user revealed around each hunk (by hunk ID), and the files they came from. */
   let more = $state<Record<string, More>>({});
-  let contents = $state<Record<string, { lines: string[]; total: number }>>({});
+  /** Length of each file, and the lines read so far (`lines[n - 1]` is line `n`; unread lines
+   *  are gaps), so that only what is shown crosses from the app. */
+  let totals = $state<Record<string, number>>({});
+  let read = $state.raw<Record<string, string[]>>({});
   let wholeFiles = $state<Record<string, boolean>>({});
   /** Where a hunk sits in its file, to know how much room there is around it. */
   const placed = $derived(
@@ -162,10 +165,12 @@
       if (current !== request) return;
       revision = next;
       more = {};
-      contents = {};
+      totals = {};
+      read = {};
       wholeFiles = {};
       moved = head !== null;
       error = "";
+      if (next) void loadTotals(next, current);
     } catch (e) {
       if (current !== request) return;
       error = String(e);
@@ -173,21 +178,46 @@
     loaded = true;
   }
 
-  /** The file as it is at the head of the shown revision, read once. */
-  async function content(file: DiffFile) {
-    if (!contents[file.path]) {
-      contents[file.path] = await fileLines(review.id, revision!.number, file.path, 1, 4294967295);
-    }
-    return contents[file.path];
+  /** The length of every file whose context can be shown: it decides which buttons are there. */
+  async function loadTotals(shownRevision: Revision, current: number) {
+    const files = shownRevision.files.filter(canExpand);
+    const found = await Promise.all(
+      files.map((file) =>
+        fileLines(review.id, shownRevision.number, file.path, 1, 0).then(
+          (result) => (typeof result?.total === "number" ? ([file.path, result.total] as const) : undefined),
+          () => undefined,
+        ),
+      ),
+    );
+    if (current !== request) return;
+    for (const entry of found) if (entry) totals[entry[0]] = entry[1];
+  }
+
+  const canExpand = (file: DiffFile) =>
+    file.status !== "deleted" && file.status !== "added" && !file.noise && file.hunks.length > 0;
+
+  /** Reads lines `from..=to` of a file (the ones not read yet). */
+  async function need(file: DiffFile, from: number, to: number) {
+    const total = totals[file.path] ?? 0;
+    const start = Math.max(1, from);
+    const end = Math.min(total, to);
+    const lines = read[file.path] ?? [];
+    if (start > end || (lines[start - 1] !== undefined && lines[end - 1] !== undefined)) return;
+    const result = await fileLines(review.id, revision!.number, file.path, start, end);
+    result.lines.forEach((line, offset) => (lines[start - 1 + offset] = line));
+    read = { ...read, [file.path]: lines };
   }
 
   function showMore(hunk: Hunk, side: "above" | "below") {
     return withContext(async () => {
       const { file, index } = placed.get(hunk.id)!;
-      const { total } = await content(file);
-      const free = room(file.hunks, index, more, total)[side];
+      const free = room(file.hunks, index, more, totals[file.path] ?? 0)[side];
       const now = more[hunk.id] ?? { above: 0, below: 0 };
-      more[hunk.id] = { ...now, [side]: now[side] + Math.min(STEP, free) };
+      const next = now[side] + Math.min(STEP, free);
+      const { top, bottom } = bounds(hunk);
+      if (side === "above") await need(file, top - next, top - 1);
+      else await need(file, bottom + 1, bottom + next);
+      more[hunk.id] = { ...now, [side]: next };
     });
   }
 
@@ -198,7 +228,8 @@
         wholeFiles[file.path] = false;
         return;
       }
-      const { total } = await content(file);
+      const total = totals[file.path] ?? 0;
+      await need(file, 1, total);
       Object.assign(more, wholeFile(file.hunks, total));
       wholeFiles[file.path] = true;
     });
@@ -216,17 +247,15 @@
   /** The hunk as shown: with the lines the user revealed around it. */
   function shown(hunk: Hunk) {
     const at = placed.get(hunk.id);
-    const lines = at && contents[at.file.path]?.lines;
+    const lines = at && read[at.file.path];
     return lines ? extend(hunk, lines, more[hunk.id]) : hunk;
   }
 
-  /** Lines that can still be revealed around a hunk; unknown file length counts as plenty. */
+  /** Lines that can still be revealed around a hunk; nothing until the file's length is known. */
   function left(hunk: Hunk): More {
     const at = placed.get(hunk.id);
-    if (!at || at.file.status === "deleted" || at.file.status === "added" || at.file.noise) {
-      return { above: 0, below: 0 };
-    }
-    const total = contents[at.file.path]?.total ?? Infinity;
+    const total = at && totals[at.file.path];
+    if (!at || total === undefined || !canExpand(at.file)) return { above: 0, below: 0 };
     return room(at.file.hunks, at.index, more, total);
   }
 
@@ -571,7 +600,7 @@
       {#if file.old_path}{file.old_path} → {/if}<span class="fdir">{folderName(file.path) ? `${folderName(file.path)}/` : ""}</span><strong>{fileName(file.path)}</strong>
     </span>
     <span class="stat"><span class="plus">+{stat.added}</span> <span class="minus">−{stat.removed}</span></span>
-    {#if !compare && file.status !== "added" && file.status !== "deleted" && !file.noise && file.hunks.length}
+    {#if !compare && file.path in totals && canExpand(file)}
       <button class="whole" onclick={() => toggleWholeFile(file)}>
         {wholeFiles[file.path] ? m.show_only_changes() : m.show_whole_file()}
       </button>
