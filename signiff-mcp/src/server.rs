@@ -133,11 +133,45 @@ mod params {
 
 pub struct SigniffServer {
     data_dir: PathBuf,
+    /// Served over the network: only repos the reviewer already cloned (by `owner/name`) and
+    /// pull requests, never a path or a worktree of the reviewer's machine.
+    remote: bool,
 }
 
 impl SigniffServer {
     pub fn new(data_dir: PathBuf) -> Self {
-        Self { data_dir }
+        Self {
+            data_dir,
+            remote: false,
+        }
+    }
+
+    pub fn new_remote(data_dir: PathBuf) -> Self {
+        Self {
+            data_dir,
+            remote: true,
+        }
+    }
+
+    fn check(&self, repo: &str, source: Option<&SourceSpec>) -> Result<(), CallToolResult> {
+        if !self.remote {
+            return Ok(());
+        }
+        let refuse = |message: &str| Err(failure("not_allowed_remotely", message));
+        match RepoRef::parse(repo) {
+            Ok(RepoRef::Remote(_)) => {}
+            _ => {
+                return refuse(
+                    "Over the network `repo` must be `owner/name` of a repo the reviewer has cloned.",
+                );
+            }
+        }
+        match source {
+            None | Some(SourceSpec::Pr { .. }) => Ok(()),
+            Some(_) => refuse(
+                "Over the network only `pr` sources work: push your branch and open a pull request.",
+            ),
+        }
     }
 }
 
@@ -148,6 +182,9 @@ impl SigniffServer {
 file (and line) in `publish_review`. Use `outline` for a small overview without the text."
     )]
     async fn get_diff(&self, Parameters(input): Parameters<params::GetDiff>) -> CallToolResult {
+        if let Err(refused) = self.check(&input.repo, Some(&input.source)) {
+            return refused;
+        }
         match get_diff(&self.data_dir, &input) {
             Ok(page) => CallToolResult::structured(page),
             Err(error) => failure("get_diff_failed", &format!("{error:#}")),
@@ -159,6 +196,9 @@ file (and line) in `publish_review`. Use `outline` for a small overview without 
         &self,
         Parameters(input): Parameters<params::PublishReview>,
     ) -> CallToolResult {
+        if let Err(refused) = self.check(&input.repo, Some(&input.source)) {
+            return refused;
+        }
         let review = NewReview {
             repo: input.repo,
             source: input.source,
@@ -204,6 +244,9 @@ file (and line) in `publish_review`. Use `outline` for a small overview without 
         &self,
         Parameters(input): Parameters<params::GetFeedback>,
     ) -> CallToolResult {
+        if let Err(refused) = self.check(&input.repo, None) {
+            return refused;
+        }
         match pull(&self.data_dir, &input) {
             Ok(items) => {
                 tell_app(&self.data_dir, items.iter().map(|item| item.review_id));
@@ -373,4 +416,37 @@ fn tell_app(data_dir: &Path, reviews: impl IntoIterator<Item = i64>) {
 
 fn failure(code: &str, message: &str) -> CallToolResult {
     CallToolResult::structured_error(json!({ "error": code, "message": message }))
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    fn source(json: Value) -> SourceSpec {
+        serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn locally_everything_is_allowed() {
+        let server = SigniffServer::new(PathBuf::new());
+        let worktree = source(json!({"kind": "worktree", "path": "/x"}));
+        assert!(server.check("/some/path", Some(&worktree)).is_ok());
+    }
+
+    #[test]
+    fn over_the_network_only_named_repos_and_prs() {
+        let server = SigniffServer::new_remote(PathBuf::new());
+        let pr = source(json!({"kind": "pr", "number": 7}));
+        assert!(server.check("owner/name", Some(&pr)).is_ok());
+        assert!(server.check("owner/name", None).is_ok());
+        assert!(server.check("/home/me/repo", Some(&pr)).is_err());
+        for local in [
+            json!({"kind": "worktree", "path": "/x"}),
+            json!({"kind": "uncommitted"}),
+            json!({"kind": "branch", "branch": "main"}),
+            json!({"kind": "range", "base_sha": "a", "head_sha": "b"}),
+        ] {
+            assert!(server.check("owner/name", Some(&source(local))).is_err());
+        }
+    }
 }
