@@ -153,6 +153,14 @@ impl SigniffServer {
         }
     }
 
+    /// Tools that name no repo (only ids) cannot be scoped to the repos a remote client may use.
+    fn local_only(&self, hint: &str) -> Result<(), CallToolResult> {
+        if self.remote {
+            return Err(failure("not_allowed_remotely", hint));
+        }
+        Ok(())
+    }
+
     fn check(&self, repo: &str, source: Option<&SourceSpec>) -> Result<(), CallToolResult> {
         if !self.remote {
             return Ok(());
@@ -261,6 +269,11 @@ file (and line) in `publish_review`. Use `outline` for a small overview without 
         &self,
         Parameters(input): Parameters<params::AckFeedback>,
     ) -> CallToolResult {
+        if let Err(refused) = self.local_only(
+            "Over the network pass `feedback_ids` to `publish_review` instead of `ack_feedback`.",
+        ) {
+            return refused;
+        }
         match ack(&self.data_dir, &input) {
             Ok((handled, reviews)) => {
                 tell_app(&self.data_dir, reviews);
@@ -278,6 +291,11 @@ file (and line) in `publish_review`. Use `outline` for a small overview without 
         &self,
         Parameters(input): Parameters<params::GetReviewStatus>,
     ) -> CallToolResult {
+        if let Err(refused) = self.local_only(
+            "`get_review_status` is not available over the network; use `get_feedback` for the repo.",
+        ) {
+            return refused;
+        }
         match status(&self.data_dir, input.review_id) {
             Ok(Some(status)) => CallToolResult::structured(json!(status)),
             Ok(None) => failure(
@@ -431,6 +449,16 @@ mod remote_tests {
         let server = SigniffServer::new(PathBuf::new());
         let worktree = source(json!({"kind": "worktree", "path": "/x"}));
         assert!(server.check("/some/path", Some(&worktree)).is_ok());
+    }
+
+    #[test]
+    fn tools_that_take_only_ids_are_local_only() {
+        assert!(SigniffServer::new(PathBuf::new()).local_only("x").is_ok());
+        assert!(
+            SigniffServer::new_remote(PathBuf::new())
+                .local_only("x")
+                .is_err()
+        );
     }
 
     #[test]

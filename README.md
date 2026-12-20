@@ -57,7 +57,8 @@ Every request needs `Authorization: Bearer <token>`: the token is in `remote-tok
 directory (created on first start) or set `SIGNIFF_REMOTE_TOKEN` (16+ characters). The traffic is
 not encrypted, so put TLS (a reverse proxy or tunnel) in front of a public port. Remote agents can
 only use `owner/name` of a repo you have already cloned and `pr` sources (push a branch and open a
-pull request); paths, worktrees and local branches are refused. Point the agent's MCP client at
+pull request); paths, worktrees and local branches are refused, and `ack_feedback` and
+`get_review_status` are local only (pass `feedback_ids` to `publish_review` instead). Point the agent's MCP client at
 `http://<host>:7777/` with that header.
 
 ## Build from source
