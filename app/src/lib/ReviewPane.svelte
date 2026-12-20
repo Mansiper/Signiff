@@ -609,6 +609,36 @@
   </div>
 {/snippet}
 
+{#snippet toolbarItems()}
+  {#if !compare}
+    {#each kinds as [kind, label] (kind)}
+      <button
+        class="filter {kind}"
+        aria-pressed={filters[kind]}
+        title={m.filter_hint()}
+        onclick={(event) => filter(kind, event.altKey)}
+      >
+        {label()} <span class="n">{count[kind]}</span>
+      </button>
+    {/each}
+    <span class="progress">
+      <progress max={viewed.total || 1} value={viewed.viewed}></progress>
+      {m.progress({ viewed: viewed.viewed, total: viewed.total })}
+    </span>
+  {/if}
+  {#if !compare}
+    <button
+      class="fullscreen-toggle"
+      aria-pressed={fullscreen}
+      title={fullscreen ? `${m.back()} (Esc)` : `${m.full_screen()} (F)`}
+      onclick={() => (fullscreen = !fullscreen)}
+    >
+      {fullscreen ? m.back() : m.full_screen()}
+    </button>
+  {/if}
+  {@render viewControls()}
+{/snippet}
+
 {#snippet viewControls()}
   <label class="whitespace">
     <input type="checkbox" bind:checked={showWhitespace} />
@@ -767,35 +797,12 @@
   </header>
 
   {#if revision}
-    <div class="toolbar">
-      {#if !compare}
-        {#each kinds as [kind, label] (kind)}
-          <button
-            class="filter {kind}"
-            aria-pressed={filters[kind]}
-            title={m.filter_hint()}
-            onclick={(event) => filter(kind, event.altKey)}
-          >
-            {label()} <span class="n">{count[kind]}</span>
-          </button>
-        {/each}
-        <span class="progress">
-          <progress max={viewed.total || 1} value={viewed.viewed}></progress>
-          {m.progress({ viewed: viewed.viewed, total: viewed.total })}
-        </span>
-      {/if}
-      {#if !compare}
-        <button
-          class="fullscreen-toggle"
-          aria-pressed={fullscreen}
-          title="{m.full_screen()} (F)"
-          onclick={() => (fullscreen = !fullscreen)}
-        >
-          {m.full_screen()}
-        </button>
-      {/if}
-      {@render viewControls()}
-    </div>
+    <!-- In full screen the same items are in the pane's own bar. -->
+    {#if !fullscreen}
+      <div class="toolbar">
+        {@render toolbarItems()}
+      </div>
+    {/if}
 
     {#if compare}
       <div class="diffs compare">
@@ -856,10 +863,7 @@
         <div class="diffs" class:fullscreen bind:this={pane}>
           {#if fullscreen}
             <div class="fullbar">
-              <button title="{m.back()} (Esc)" onclick={() => (fullscreen = false)}>
-                {m.back()}
-              </button>
-              {@render viewControls()}
+              {@render toolbarItems()}
             </div>
           {/if}
           {#if stepping && stepRow?.type === "step"}
@@ -1348,27 +1352,27 @@
     position: fixed;
     inset: 0;
     z-index: 50;
-    padding-top: 52px;
     background: var(--bg);
   }
 
   .fullbar {
-    position: fixed;
+    position: sticky;
     top: 0;
-    left: 0;
-    right: 0;
     z-index: 51;
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
     gap: 12px;
-    padding: 8px 24px;
+    align-items: center;
+    margin: -20px -24px 16px;
+    padding: 12px 24px;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
-    font-size: 13px;
   }
 
-  .fullbar label {
+  .fullbar label,
+  .fullbar .progress {
     color: var(--muted);
+    font-size: 13px;
   }
 
   .stepbar {
