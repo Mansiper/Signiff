@@ -239,6 +239,30 @@ fn publishes_annotations_for_the_hunks_of_get_diff() {
 }
 
 #[test]
+fn the_outline_has_hunk_ids_but_no_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = repository();
+    let mut client = Client::start(dir.path());
+
+    let diff = client.call(
+        "get_diff",
+        json!({
+            "repo": repo.path(),
+            "source": { "kind": "branch", "branch": "feature/x" },
+            "outline": true,
+        }),
+    );
+    let hunk = &diff["structuredContent"]["files"][0]["hunks"][0];
+
+    assert!(hunk["id"].as_str().unwrap().starts_with("h_"), "{diff}");
+    assert_eq!(
+        (hunk["added"].as_u64(), hunk["removed"].as_u64()),
+        (Some(1), Some(1))
+    );
+    assert!(hunk.get("text").is_none());
+}
+
+#[test]
 fn lists_the_valid_ids_for_an_unknown_hunk() {
     let dir = tempfile::tempdir().unwrap();
     let repo = repository();
