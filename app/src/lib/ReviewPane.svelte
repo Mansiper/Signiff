@@ -1357,7 +1357,8 @@
 
   .fullbar {
     position: sticky;
-    top: 0;
+    /* The pane's own top padding is 20px: the bar sits flush with the window. */
+    top: -20px;
     z-index: 51;
     display: flex;
     flex-wrap: wrap;
