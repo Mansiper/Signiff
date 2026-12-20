@@ -39,8 +39,10 @@ Download a package from the [releases](https://github.com/Mansiper/Signiff/relea
 | Linux | `.AppImage` or `.deb` |
 
 Builds are signed only when the maintainer has signing certificates; otherwise Windows
-SmartScreen and macOS Gatekeeper warn on first start. The app updates itself: the tray menu
-has **Check for updates**.
+SmartScreen and macOS Gatekeeper warn on first start. The app updates itself: it checks at
+start and every 24 hours, downloads a newer version in the background and installs it when you
+quit. A download arrow in the top bar shows that one is waiting; **Check for updates** (tray menu
+and Settings) checks right away. The Windows `.exe` installs per user, so it needs no admin rights.
 
 Then open Signiff; the first-run wizard connects your agent (Claude Code, Cursor, …) to
 `signiff-mcp`, which is installed next to the app. An AppImage keeps a copy of `signiff-mcp`
@@ -94,7 +96,31 @@ machine without a display).
 2. Optional signing secrets are listed at the top of `.github/workflows/release.yml`.
 3. Set the same version in `Cargo.toml`, `app/package.json` and `tauri.conf.json`, then push a
    tag `vX.Y.Z`. The workflow creates a **draft** release with the installers and `latest.json`;
-   publish it by hand.
+   publish it by hand. Publishing triggers `.github/workflows/publish-manifest.yml`, which copies
+   the release's `latest.json` to the `Mansiper/SigniffLanding` repository (GitHub Pages, branch
+   `main`, root), so the app finds it at `https://mansiper.github.io/SigniffLanding/latest.json`.
+   Once: add the secret `LANDING_TOKEN` (fine-grained token, *Contents: read and write* on
+   SigniffLanding only) to this repository.
+
+`latest.json` (made by the release workflow; the installers stay on the release, only this file
+is on Pages):
+
+```json
+{
+  "version": "0.2.0",
+  "notes": "What changed",
+  "pub_date": "2026-12-20T12:00:00Z",
+  "platforms": {
+    "windows-x86_64": {
+      "signature": "<contents of the .sig file>",
+      "url": "https://github.com/Mansiper/Signiff/releases/download/v0.2.0/Signiff_0.2.0_x64-setup.exe"
+    },
+    "darwin-aarch64": { "signature": "…", "url": "…/Signiff_aarch64.app.tar.gz" },
+    "darwin-x86_64": { "signature": "…", "url": "…/Signiff_x64.app.tar.gz" },
+    "linux-x86_64": { "signature": "…", "url": "…/Signiff_0.2.0_amd64.AppImage" }
+  }
+}
+```
 
 Pull requests run `.github/workflows/ci.yml`: tests, unsigned packages for the three platforms
 (kept as workflow artifacts) and the smoke test of each.

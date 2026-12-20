@@ -20,7 +20,7 @@
   import Wizard from "./lib/Wizard.svelte";
   import { watchForSmokeTest } from "./lib/smoke";
   import { sortReviews, type SortKey } from "./lib/display";
-  import { appProblems, getSettings, saveSettings, searchReviews, type Settings as UserSettings } from "./lib/settings";
+  import { appProblems, getSettings, onUpdateAvailable, saveSettings, searchReviews, updateStatus, type Settings as UserSettings } from "./lib/settings";
 
   let reviews = $state<Review[]>([]);
   let selectedId = $state<number>();
@@ -242,9 +242,12 @@
 
   let problems = $state<string[]>([]);
   let showProblems = $state(false);
+  let newVersion = $state<string>();
 
   onMount(() => {
     appProblems().then((list) => (problems = list ?? []), () => {});
+    updateStatus().then((status) => (newVersion = status?.version ?? undefined), () => {});
+    const unlistenUpdate = onUpdateAvailable((version) => (newVersion = version));
     watchForSmokeTest().catch(() => {});
     getSettings().then(
       (loaded) => {
@@ -258,7 +261,10 @@
       if (document.hasFocus()) open(selected);
     });
     const unlisten = onReviewsChanged(refresh);
-    return () => void unlisten.then((stop) => stop());
+    return () => {
+      void unlisten.then((stop) => stop());
+      void unlistenUpdate.then((stop) => stop());
+    };
   });
 </script>
 
@@ -359,6 +365,18 @@
     {#if archived || archive}
       <button class="plain archive" aria-pressed={archive} onclick={toggleArchive}>
         {m.archive({ count: archived })}
+      </button>
+    {/if}
+    {#if newVersion}
+      <button
+        class="plain icon update"
+        aria-label={m.update_icon({ version: newVersion })}
+        title={m.update_icon_title({ version: newVersion })}
+        onclick={() => (screen = "settings")}
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 4v11M7 11l5 5 5-5M5 20h14" />
+        </svg>
       </button>
     {/if}
     {#if problems.length}
@@ -736,6 +754,9 @@
     color: var(--text);
   }
 
+  button.plain.icon.update {
+    color: var(--accent);
+  }
   button.plain.icon {
     padding: 6px;
     border-radius: 8px;

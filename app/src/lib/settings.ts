@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 export interface Channels {
   queue: boolean;
@@ -73,6 +74,14 @@ export const mcpSeen = (since: number) => invoke<boolean>("mcp_seen", { since })
 export const storeGithubToken = (token: string) => invoke<void>("store_github_token", { token });
 export const registerClone = (name: string, path: string) =>
   invoke<void>("register_clone", { name, path });
+export interface UpdateStatus {
+  enabled: boolean;
+  version: string | null;
+}
+export const updateStatus = () => invoke<UpdateStatus>("update_status");
+export const checkUpdates = () => invoke<string | null>("check_updates");
+export const onUpdateAvailable = (handler: (version: string) => void) =>
+  listen<string>("update-available", (event) => handler(event.payload));
 export const appProblems = () => invoke<string[]>("app_problems");
 export const searchReviews = (query: string) => invoke<number[]>("search_reviews", { query });
 export const autostartEnabled = () => invoke<boolean>("autostart_enabled");

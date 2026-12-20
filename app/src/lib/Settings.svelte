@@ -6,12 +6,15 @@
   import SnippetWriter from "./SnippetWriter.svelte";
   import {
     autostartEnabled,
+    checkUpdates,
     getOnboarding,
     parseGlobs,
     saveSettings,
     setAutostart,
+    updateStatus,
     type Onboarding,
     type Settings,
+    type UpdateStatus,
   } from "./settings";
 
   interface Props {
@@ -21,6 +24,27 @@
     onclose: () => void;
   }
   let { settings, onsaved, onwizard, onclose }: Props = $props();
+
+  let updates = $state<UpdateStatus>();
+  let checking = $state(false);
+  let upToDate = $state(false);
+  onMount(() => {
+    updateStatus().then((status) => (updates = status ?? undefined), () => {});
+  });
+  async function checkNow() {
+    checking = true;
+    upToDate = false;
+    error = "";
+    try {
+      const version = await checkUpdates();
+      upToDate = !version;
+      updates = (await updateStatus()) ?? updates;
+    } catch (failure) {
+      error = String(failure);
+    } finally {
+      checking = false;
+    }
+  }
 
   const fonts = [
     "Cascadia Code",
@@ -171,6 +195,19 @@
     {/each}
   </fieldset>
 
+  {#if updates?.enabled}
+    <div class="updates">
+      <button onclick={checkNow} disabled={checking}>
+        {checking ? m.update_checking() : m.update_check()}
+      </button>
+      {#if updates.version}
+        <span role="status">{m.update_waiting({ version: updates.version })}</span>
+      {:else if upToDate}
+        <span role="status">{m.update_latest()}</span>
+      {/if}
+    </div>
+  {/if}
+
   <div class="buttons">
     <button onclick={save} title="Ctrl+S">{m.save()}</button>
     <button onclick={onwizard}>{m.run_wizard()}</button>
@@ -220,6 +257,11 @@
   }
   fieldset label {
     display: block;
+  }
+  .updates {
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
   .buttons {
     display: flex;
