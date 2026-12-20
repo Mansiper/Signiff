@@ -25,6 +25,7 @@ It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
 - **Settings** (gear): theme (system, light, dark, high contrast), split or unified diffs, code
   font (name, size, ligatures; Ctrl +/−/0 or Ctrl+wheel change the size), notifications,
   autostart, retention and the feedback channels. **Hotkeys…** lists all keys (Esc goes back).
+- **Window:** Signiff reopens where you left it: same position, size and maximized state.
 - **About** (the *i* icon): project and support links.
 
 ## Install
