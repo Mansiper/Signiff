@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { m } from "./paraglide/messages.js";
   import { clampSize, FALLBACK } from "./codefont.svelte";
+  import Hotkeys from "./Hotkeys.svelte";
   import SnippetWriter from "./SnippetWriter.svelte";
   import {
     autostartEnabled,
@@ -39,6 +40,7 @@
   let autostart = $state(false);
   let info = $state<Onboarding>();
   let adding = $state(false);
+  let hotkeys = $state(false);
   let snippet = $state("");
   let saved = $state(false);
   let error = $state("");
@@ -74,7 +76,10 @@
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.key === "Escape" && !event.defaultPrevented) onclose();
+    if (event.key === "Escape" && !event.defaultPrevented) {
+      if (hotkeys) hotkeys = false;
+      else onclose();
+    }
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
       event.preventDefault();
       void save();
@@ -84,6 +89,9 @@
 
 <svelte:window onkeydown={keydown} />
 
+{#if hotkeys}
+  <Hotkeys onback={() => (hotkeys = false)} />
+{:else}
 <section class="settings">
   <h1>{m.settings_title()}</h1>
 
@@ -166,6 +174,7 @@
   <div class="buttons">
     <button onclick={save} title="Ctrl+S">{m.save()}</button>
     <button onclick={onwizard}>{m.run_wizard()}</button>
+    <button onclick={() => (hotkeys = true)}>{m.hotkeys_button()}</button>
     <button onclick={() => (adding = !adding)} aria-expanded={adding}>{m.add_to_project()}</button>
     <button title="{m.close()} (Esc)" onclick={onclose}>{m.close()}</button>
   </div>
@@ -176,6 +185,7 @@
     <SnippetWriter agents={info.agents} bind:snippet projectOnly />
   {/if}
 </section>
+{/if}
 
 <style>
   .settings {
