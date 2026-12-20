@@ -75,6 +75,10 @@
 
   function keydown(event: KeyboardEvent) {
     if (event.key === "Escape" && !event.defaultPrevented) onclose();
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      void save();
+    }
   }
 </script>
 
@@ -160,7 +164,7 @@
   </fieldset>
 
   <div class="buttons">
-    <button onclick={save}>{m.save()}</button>
+    <button onclick={save} title="Ctrl+S">{m.save()}</button>
     <button onclick={onwizard}>{m.run_wizard()}</button>
     <button onclick={() => (adding = !adding)} aria-expanded={adding}>{m.add_to_project()}</button>
     <button title="{m.close()} (Esc)" onclick={onclose}>{m.close()}</button>
