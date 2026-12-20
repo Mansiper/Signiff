@@ -18,7 +18,7 @@ It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
 - **Actions:** *Send back to agent*, *Mark reviewed* and *Commit* / *Merge* are in the header;
   the rest (discard, revert, close, undo, history) are under **⋯**.
 - **Keys:** `j`/`k` next/previous significant hunk, `n` next step, `t` next tab, `v` viewed,
-  `r` mark reviewed, Alt+Tab / Alt+Shift+Tab (Ctrl+Tab on Windows) next / previous tab, `Esc` closes Settings, the revision comparison and menus. Hover a button
+  `r` mark reviewed, Alt+Tab / Alt+Shift+Tab (Ctrl+Tab on Windows) next / previous tab, `Esc` closes Settings, the revision comparison and menus, `Ctrl+S` saves Settings. Hover a button
   to see its key.
 - **Settings** (gear): theme (system, light, dark, high contrast), split or unified diffs, code
   font (name, size, ligatures; Ctrl +/−/0 or Ctrl+wheel change the size), notifications,
