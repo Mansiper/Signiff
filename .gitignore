@@ -30,5 +30,6 @@ docs/*
 !docs/index.html
 !docs/assets/
 
-build.cmd
+# Local helper scripts
+*.cmd
 .claude/
