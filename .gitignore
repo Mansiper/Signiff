@@ -24,5 +24,11 @@ rustc-ice-*.txt
 #.idea/
 
 CLAUDE.md
-docs/
+# Only the landing page is tracked in docs/; the plan and notes stay local.
+docs/*
+!docs/.nojekyll
+!docs/index.html
+!docs/assets/
+
+build.cmd
 .claude/
