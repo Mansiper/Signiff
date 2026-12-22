@@ -32,7 +32,6 @@ docs/*
 
 # Local helper scripts
 *.cmd
-!build.cmd
 
 # The updater signing key must never be committed
 *.key
