@@ -13,7 +13,7 @@ use signiff_core::settings::Settings;
 use signiff_core::{db, notify, onboarding, paths, retention, reviews};
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_notification::{ActionPerformed, NotificationExt};
 
 /// Set by `signiff-mcp` when it starts the app for a new review.
 const HIDDEN_FLAG: &str = "--hidden";
@@ -29,6 +29,29 @@ fn show_main_window(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// The key under which a review's notification carries its id.
+const REVIEW_KEY: &str = "review";
+
+/// The review a clicked notification was about; other notifications (updates) have none.
+fn review_of(performed: &ActionPerformed) -> Option<i64> {
+    performed.notification()?.extra().get(REVIEW_KEY)?.as_i64()
+}
+
+/// A click on any of the app's notifications opens the main window, on the review it is about.
+/// The plugin reports only clicks on notifications shown after a handler exists, so this runs
+/// before the first one.
+fn open_on_notification_click(app: &AppHandle) -> Result<()> {
+    let handle = app.clone();
+    app.notification().on_action(move |performed| {
+        show_main_window(&handle);
+        if let Some(id) = review_of(performed) {
+            // The window is up either way; a lost event only leaves the tab unchanged.
+            let _ = handle.emit("open-review", id);
+        }
+    })?;
+    Ok(())
 }
 
 fn listen_for_reviews(app: AppHandle) -> Result<()> {
@@ -61,6 +84,7 @@ fn announce(app: &AppHandle, review_id: i64) -> Result<()> {
             .builder()
             .title(tray::message("notification_title")?)
             .body(&review.title)
+            .extra(REVIEW_KEY, review.id)
             .show()?;
     }
     Ok(())
@@ -183,6 +207,10 @@ fn main() {
                 eprintln!("signiff: {error:#}");
                 commands::Problems::add(app.handle(), format!("{error:#}"));
             }
+            if let Err(error) = open_on_notification_click(app.handle()) {
+                eprintln!("signiff: {error:#}");
+                commands::Problems::add(app.handle(), format!("{error:#}"));
+            }
             // Without the socket the app still works; new reviews show up on focus.
             if let Err(error) = listen_for_reviews(app.handle().clone()) {
                 eprintln!("signiff: {error:#}");
@@ -240,5 +268,21 @@ mod tests {
     fn hidden_only_with_the_flag() {
         assert!(starts_hidden(["signiff", "--hidden"]));
         assert!(!starts_hidden(["signiff"]));
+    }
+
+    fn clicked(extra: serde_json::Value) -> ActionPerformed {
+        serde_json::from_value(serde_json::json!({
+            "actionId": "tap",
+            "inputValue": null,
+            "notification": { "id": 1, "title": "New review", "extra": extra },
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_click_names_the_review_only_when_the_notification_has_one() {
+        let about_seven = clicked(serde_json::json!({ REVIEW_KEY: 7 }));
+        assert_eq!(review_of(&about_seven), Some(7));
+        assert_eq!(review_of(&clicked(serde_json::json!({}))), None);
     }
 }

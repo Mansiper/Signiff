@@ -104,6 +104,9 @@ export const getChanges = (reviewId: number, from: number, to?: number) =>
 
 /** Calls `refresh` whenever `signiff-mcp` reports a new review. Returns the unsubscribe. */
 export const onReviewsChanged = (refresh: () => void) => listen("reviews-changed", refresh);
+/** A click on a review's notification asks for that review. */
+export const onOpenReview = (handler: (id: number) => void) =>
+  listen<number>("open-review", (event) => handler(event.payload));
 
 export type MergeMethod = "merge" | "squash" | "rebase";
 
