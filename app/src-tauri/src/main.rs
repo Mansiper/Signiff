@@ -162,6 +162,8 @@ fn main() {
             commands::register_clone,
             commands::search_reviews,
             commands::app_problems,
+            commands::update_status,
+            commands::check_updates,
             smoke::smoke_mode,
             smoke::smoke_pass,
             set_autostart,
@@ -219,6 +221,9 @@ fn main() {
                     &window.as_ref().window(),
                     &app.state::<window_state::Tracker>(),
                 );
+            }
+            if let tauri::RunEvent::ExitRequested { .. } = event {
+                update::install_on_quit(app);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {

@@ -325,3 +325,52 @@ describe("keyboard", () => {
     await vi.waitFor(() => expect(calls("run_action")).toHaveLength(1));
   });
 });
+
+describe("updates", () => {
+  it("shows the header icon for a waiting update and opens Settings from it", async () => {
+    answer({
+      list_reviews: [review(1, "First")],
+      update_status: { enabled: true, version: "0.2.0" },
+      autostart_enabled: false,
+      onboarding,
+    });
+    render(App);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Update to 0.2.0 on quit" }));
+
+    expect(await screen.findByText("Signiff 0.2.0 is downloaded; it installs when you quit.")).toBeTruthy();
+  });
+
+  it("has no icon without an update, and checks from Settings", async () => {
+    answer({
+      list_reviews: [review(1, "First")],
+      update_status: { enabled: true, version: null },
+      check_updates: null,
+      autostart_enabled: false,
+      onboarding,
+    });
+    render(App);
+    await screen.findByRole("tab");
+    expect(screen.queryByRole("button", { name: /^Update to/ })).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Check for updates" }));
+
+    expect(await screen.findByText("Signiff is up to date.")).toBeTruthy();
+    expect(calls("check_updates")).toHaveLength(1);
+  });
+
+  it("hides the button when this build has no updater", async () => {
+    answer({
+      list_reviews: [review(1, "First")],
+      update_status: { enabled: false, version: null },
+      autostart_enabled: false,
+      onboarding,
+    });
+    render(App);
+    await fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    await screen.findByRole("heading", { name: "Settings" });
+
+    expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+  });
+});

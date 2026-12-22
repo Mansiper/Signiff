@@ -300,6 +300,19 @@ impl Problems {
 }
 
 #[tauri::command]
+pub fn update_status(app: tauri::AppHandle) -> crate::update::Status {
+    crate::update::status(&app)
+}
+
+/// Checks for an update now: the version found (it installs when the app quits), or none.
+#[tauri::command]
+pub async fn check_updates(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    crate::update::look(&app)
+        .await
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
 pub fn app_problems(problems: tauri::State<Problems>) -> Vec<String> {
     problems.0.lock().map(|all| all.clone()).unwrap_or_default()
 }

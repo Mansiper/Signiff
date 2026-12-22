@@ -1,0 +1,40 @@
+name: Publish update manifest
+
+# Runs when the owner publishes the draft release made by `release.yml`. It copies the release's
+# `latest.json` (signed updater manifest; its URLs point at the release assets) to the
+# `Mansiper/SigniffLanding` repository, which GitHub Pages serves at
+# https://mansiper.github.io/SigniffLanding/latest.json (the URL the app checks).
+#
+#   LANDING_TOKEN   fine-grained token with "Contents: read and write" on SigniffLanding only
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download latest.json from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ github.event.release.tag_name }}" --repo "${{ github.repository }}" --pattern latest.json
+      - name: Check it
+        run: |
+          jq -e '.version and (.platforms | length > 0) and ([.platforms[] | .url and .signature] | all)' latest.json
+          echo "version: $(jq -r .version latest.json)"
+      - name: Push it to the Pages repository
+        env:
+          LANDING_TOKEN: ${{ secrets.LANDING_TOKEN }}
+        run: |
+          git clone "https://x-access-token:${LANDING_TOKEN}@github.com/Mansiper/SigniffLanding.git" landing
+          cp latest.json landing/latest.json
+          cd landing
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add latest.json
+          git diff --cached --quiet && exit 0
+          git commit -m "Signiff ${{ github.event.release.tag_name }}"
+          git push
