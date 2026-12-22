@@ -31,6 +31,15 @@ fn show_main_window(app: &AppHandle) {
     }
 }
 
+/// A click on any of the app's notifications opens the main window. The plugin reports only
+/// clicks on notifications shown after a handler exists, so this runs before the first one.
+fn open_on_notification_click(app: &AppHandle) -> Result<()> {
+    let handle = app.clone();
+    app.notification()
+        .on_action(move |_| show_main_window(&handle))?;
+    Ok(())
+}
+
 fn listen_for_reviews(app: AppHandle) -> Result<()> {
     let server = notify::Server::bind(&paths::data_dir()?)?;
     std::thread::spawn(move || {
@@ -180,6 +189,10 @@ fn main() {
                 window_state::restore(&window);
             }
             if let Err(error) = start_up(app.handle()) {
+                eprintln!("signiff: {error:#}");
+                commands::Problems::add(app.handle(), format!("{error:#}"));
+            }
+            if let Err(error) = open_on_notification_click(app.handle()) {
                 eprintln!("signiff: {error:#}");
                 commands::Problems::add(app.handle(), format!("{error:#}"));
             }
