@@ -34,7 +34,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           count=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq length)
-          if [ "$count" = 0 ]; then echo "No release yet: keeping site/latest.json"; exit 0; fi
+          if [ "$count" = 0 ]; then echo "No release yet: deploying without latest.json"; exit 0; fi
           gh release download --pattern latest.json --output site/latest.json --clobber
           jq -e '.version and (.platforms | length > 0) and ([.platforms[] | .url and .signature] | all)' site/latest.json
       - uses: actions/upload-pages-artifact@v3
