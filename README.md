@@ -127,8 +127,9 @@ file is on Pages):
 }
 ```
 
-Pull requests run `.github/workflows/ci.yml`: tests, unsigned packages for the three platforms
-(kept as workflow artifacts) and the smoke test of each.
+`.github/workflows/ci.yml` runs tests, builds unsigned packages for the three platforms (kept as
+workflow artifacts) and smoke-tests each. It does not start on its own: run it from *Actions → CI →
+Run workflow*, or with `gh workflow run ci.yml --ref <branch>`.
 
 ## Support
 
