@@ -7,7 +7,7 @@
     listReviews,
     deleteReview,
     markOpened,
-    onReviewsChanged,
+    onOpenReview, onReviewsChanged,
     repoName,
     runAction,
     type Review,
@@ -133,6 +133,20 @@
     } catch (e) {
       error = String(e);
     }
+  }
+
+  /** Shows one review, wherever the user was; the first-run wizard is not left. */
+  async function openReview(id: number) {
+    await refresh();
+    const review = reviews.find((r) => r.id === id);
+    if (!review || screen === "wizard") return;
+    screen = "reviews";
+    view = "tabs";
+    query = "";
+    hits = undefined;
+    archive = finished(review);
+    selectedId = id;
+    await open(review);
   }
 
   async function focused() {
@@ -261,8 +275,10 @@
       if (document.hasFocus()) open(selected);
     });
     const unlisten = onReviewsChanged(refresh);
+    const unlistenOpen = onOpenReview(openReview);
     return () => {
       void unlisten.then((stop) => stop());
+      void unlistenOpen.then((stop) => stop());
       void unlistenUpdate.then((stop) => stop());
     };
   });

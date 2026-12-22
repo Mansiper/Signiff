@@ -4,13 +4,18 @@ import App from "./App.svelte";
 import { file, hunk, refactor, review, revision, significant } from "./lib/fixtures";
 import { repoName } from "./lib/reviews";
 
-const tauri = vi.hoisted(() => ({ invoke: vi.fn(), changed: () => {} }));
+const tauri = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  changed: () => {},
+  openReview: (_: { payload: number }) => {},
+}));
 const opener = vi.hoisted(() => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => opener);
 vi.mock("@tauri-apps/api/core", () => ({ invoke: tauri.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: (_: string, handler: () => void) => {
-    tauri.changed = handler;
+  listen: (event: string, handler: (event?: { payload: number }) => void) => {
+    if (event === "reviews-changed") tauri.changed = handler;
+    if (event === "open-review") tauri.openReview = handler;
     return Promise.resolve(() => {});
   },
 }));
@@ -45,6 +50,19 @@ describe("inbox", () => {
     await vi.waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(2));
     expect(screen.getByText("Summary of First")).toBeTruthy();
     expect(screen.queryByText("Summary of Second")).toBeNull();
+  });
+
+  it("opens the review whose notification was clicked", async () => {
+    answer({ list_reviews: [review(2, "Second"), review(1, "First")] });
+    render(App);
+    await screen.findByText("Summary of Second");
+
+    tauri.openReview({ payload: 1 });
+
+    expect(await screen.findByText("Summary of First")).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(tauri.invoke).toHaveBeenCalledWith("mark_opened", { reviewId: 1 }),
+    );
   });
 
   it("shows source, state and progress on the tab, and reads it when clicked", async () => {
