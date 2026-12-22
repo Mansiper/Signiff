@@ -2,8 +2,8 @@ name: CI
 
 # Tests, unsigned packages for all three platforms and a smoke test of each build.
 # Nothing is published: packages are kept as workflow artifacts only.
+# Run by hand only (Actions tab, or `gh workflow run ci.yml --ref <branch>`).
 on:
-  pull_request:
   workflow_dispatch:
 
 env:
