@@ -32,4 +32,8 @@ docs/*
 
 # Local helper scripts
 *.cmd
+
+# The updater signing key must never be committed
+*.key
+*.key.pub
 .claude/

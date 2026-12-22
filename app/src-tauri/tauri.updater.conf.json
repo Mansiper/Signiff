@@ -4,7 +4,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_THE_PUBLIC_KEY_OF_TAURI_SIGNER_GENERATE",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVGMDU0OTZFOTk2Nzg2QUYKUldTdmhtZVpia2tGWDB3TC9SYVFPeHB6YzJscUFKd2FESlN6SzhaZWFOcmVoNmRyVW44RXRrRkIK",
       "endpoints": ["https://mansiper.github.io/Signiff/latest.json"]
     }
   }
