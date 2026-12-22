@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en" data-bs-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signiff: read the changes that matter</title>
+  <meta name="description" content="Signiff is a free desktop inbox for the work your AI coding agents finish. Every change arrives explained, refactoring is folded away, and you merge, revert or send it back.">
+  <link rel="canonical" href="https://mansiper.github.io/Signiff/">
+  <meta name="theme-color" content="#5f1431">
+
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Signiff: read the changes that matter">
+  <meta property="og:description" content="A desktop inbox for the work your AI coding agents finish. Windows, macOS and Linux.">
+  <meta property="og:url" content="https://mansiper.github.io/Signiff/">
+  <meta property="og:image" content="https://mansiper.github.io/Signiff/assets/img/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32.png">
+  <link rel="apple-touch-icon" href="assets/img/icon-256.png">
+  <link rel="preload" href="assets/fonts/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/vendor/bootstrap.min.css">
+  <link rel="stylesheet" href="assets/css/site.css">
+  <script>
+    // Before first paint, so the page never flashes in the wrong theme.
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("theme"); } catch (e) {}
+      var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.setAttribute("data-bs-theme", dark ? "dark" : "light");
+    })();
+  </script>
+</head>
+<body>
+<svg class="d-none" aria-hidden="true">
+<symbol id="i-windows" viewBox="0 0 16 16">  <path d="M6.555 1.375 0 2.237v5.45h6.555zM0 13.795l6.555.933V8.313H0zm7.278-5.4.026 6.378L16 16V8.395zM16 0 7.33 1.244v6.414H16z"/></symbol>
+<symbol id="i-apple" viewBox="0 0 16 16">  <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/>  <path d="M11.182.008C11.148-.03 9.923.023 8.857 1.18c-1.066 1.156-.902 2.482-.878 2.516s1.52.087 2.475-1.258.762-2.391.728-2.43m3.314 11.733c-.048-.096-2.325-1.234-2.113-3.422s1.675-2.789 1.698-2.854-.597-.79-1.254-1.157a3.7 3.7 0 0 0-1.563-.434c-.108-.003-.483-.095-1.254.116-.508.139-1.653.589-1.968.607-.316.018-1.256-.522-2.267-.665-.647-.125-1.333.131-1.824.328-.49.196-1.422.754-2.074 2.237-.652 1.482-.311 3.83-.067 4.56s.625 1.924 1.273 2.796c.576.984 1.34 1.667 1.659 1.899s1.219.386 1.843.067c.502-.308 1.408-.485 1.766-.472.357.013 1.061.154 1.782.539.571.197 1.111.115 1.652-.105.541-.221 1.324-1.059 2.238-2.758q.52-1.185.473-1.282"/></symbol>
+<symbol id="i-tux" viewBox="0 0 16 16">  <path d="M8.996 4.497c.104-.076.1-.168.186-.158s.022.102-.098.207c-.12.104-.308.243-.46.323-.291.152-.631.336-.993.336s-.647-.167-.853-.33c-.102-.082-.186-.162-.248-.221-.11-.086-.096-.207-.052-.204.075.01.087.109.134.153.064.06.144.137.241.214.195.154.454.304.778.304s.702-.19.932-.32c.13-.073.297-.204.433-.304M7.34 3.781c.055-.02.123-.031.174-.003.011.006.024.021.02.034-.012.038-.074.032-.11.05-.032.017-.057.052-.093.054-.034 0-.086-.012-.09-.046-.007-.044.058-.072.1-.089m.581-.003c.05-.028.119-.018.173.003.041.017.106.045.1.09-.004.033-.057.046-.09.045-.036-.002-.062-.037-.093-.053-.036-.019-.098-.013-.11-.051-.004-.013.008-.028.02-.034"/>  <path fill-rule="evenodd" d="M8.446.019c2.521.003 2.38 2.66 2.364 4.093-.01.939.509 1.574 1.04 2.244.474.56 1.095 1.38 1.45 2.32.29.765.402 1.613.115 2.465a.8.8 0 0 1 .254.152l.001.002c.207.175.271.447.329.698.058.252.112.488.224.615.344.382.494.667.48.922-.015.254-.203.43-.435.57-.465.28-1.164.491-1.586 1.002-.443.527-.99.83-1.505.871a1.25 1.25 0 0 1-1.256-.716v-.001a1 1 0 0 1-.078-.21c-.67.038-1.252-.165-1.718-.128-.687.038-1.116.204-1.506.206-.151.331-.445.547-.808.63-.5.114-1.126 0-1.743-.324-.577-.306-1.31-.278-1.85-.39-.27-.057-.51-.157-.626-.384-.116-.226-.095-.538.07-.988.051-.16.012-.398-.026-.648a2.5 2.5 0 0 1-.037-.369c0-.133.022-.265.087-.386v-.002c.14-.266.368-.377.577-.451s.397-.125.53-.258c.143-.15.27-.374.443-.56q.036-.037.073-.07c-.081-.538.007-1.105.192-1.662.393-1.18 1.223-2.314 1.811-3.014.502-.713.65-1.287.701-2.016.042-.997-.705-3.974 2.112-4.2q.168-.015.321-.013m2.596 10.866-.03.016c-.223.121-.348.337-.427.656-.08.32-.107.733-.13 1.206v.001c-.023.37-.192.824-.31 1.267s-.176.862-.036 1.128v.002c.226.452.608.636 1.051.601s.947-.304 1.36-.795c.474-.576 1.218-.796 1.638-1.05.21-.126.324-.242.333-.4.009-.157-.097-.403-.425-.767-.17-.192-.217-.462-.274-.71-.056-.247-.122-.468-.26-.585l-.001-.001c-.18-.157-.356-.17-.565-.164q-.069.001-.14.005c-.239.275-.805.612-1.197.508-.359-.09-.562-.508-.587-.918m-7.204.03H3.83c-.189.002-.314.09-.44.225-.149.158-.276.382-.445.56v.002h-.002c-.183.184-.414.239-.61.31-.195.069-.353.143-.46.35v.002c-.085.155-.066.378-.029.624.038.245.096.507.018.746v.002l-.001.002c-.157.427-.155.678-.082.822.074.143.235.22.48.272.493.103 1.26.069 1.906.41.583.305 1.168.404 1.598.305.431-.098.712-.369.75-.867v-.002c.029-.292-.195-.673-.485-1.052-.29-.38-.633-.752-.795-1.09v-.002l-.61-1.11c-.21-.286-.43-.462-.68-.5a1 1 0 0 0-.106-.008M9.584 4.85c-.14.2-.386.37-.695.467-.147.048-.302.17-.495.28a1.3 1.3 0 0 1-.74.19.97.97 0 0 1-.582-.227c-.14-.113-.25-.237-.394-.322a3 3 0 0 1-.192-.126c-.063 1.179-.85 2.658-1.226 3.511a5.4 5.4 0 0 0-.43 1.917c-.68-.906-.184-2.066.081-2.568.297-.55.343-.701.27-.649-.266.436-.685 1.13-.848 1.844-.085.372-.1.749.01 1.097.11.349.345.67.766.931.573.351.963.703 1.193 1.015s.302.584.23.777a.4.4 0 0 1-.212.22.7.7 0 0 1-.307.056l.184.235c.094.124.186.249.266.375 1.179.805 2.567.496 3.568-.218.1-.342.197-.664.212-.903.024-.474.05-.896.136-1.245s.244-.634.53-.791a1 1 0 0 1 .138-.061q.005-.045.013-.087c.082-.546.569-.572 1.18-.303.588.266.81.499.71.814h.13c.122-.398-.133-.69-.822-1.025l-.137-.06a2.35 2.35 0 0 0-.012-1.113c-.188-.79-.704-1.49-1.098-1.838-.072-.003-.065.06.081.203.363.333 1.156 1.532.727 2.644a1.2 1.2 0 0 0-.342-.043c-.164-.907-.543-1.66-.735-2.014-.359-.668-.918-2.036-1.158-2.983M7.72 3.503a1 1 0 0 0-.312.053c-.268.093-.447.286-.559.391-.022.021-.05.04-.119.091s-.172.126-.321.238q-.198.151-.13.38c.046.15.192.325.459.476.166.098.28.23.41.334a1 1 0 0 0 .215.133.9.9 0 0 0 .298.066c.282.017.49-.068.673-.173s.34-.233.518-.29c.365-.115.627-.345.709-.564a.37.37 0 0 0-.01-.309c-.048-.096-.148-.187-.318-.257h-.001c-.354-.151-.507-.162-.705-.29-.321-.207-.587-.28-.807-.279m-.89-1.122h-.025a.4.4 0 0 0-.278.135.76.76 0 0 0-.191.334 1.2 1.2 0 0 0-.051.445v.001c.01.162.041.299.102.436.05.116.109.204.183.274l.089-.065.117-.09-.023-.018a.4.4 0 0 1-.11-.161.7.7 0 0 1-.054-.22v-.01a.7.7 0 0 1 .014-.234.4.4 0 0 1 .08-.179q.056-.069.126-.073h.013a.18.18 0 0 1 .123.05c.045.04.08.09.11.162a.7.7 0 0 1 .054.22v.01a.7.7 0 0 1-.002.17 1.1 1.1 0 0 1 .317-.143 1.3 1.3 0 0 0 .002-.194V3.23a1.2 1.2 0 0 0-.102-.437.8.8 0 0 0-.227-.31.4.4 0 0 0-.268-.102m1.95-.155a.63.63 0 0 0-.394.14.9.9 0 0 0-.287.376 1.2 1.2 0 0 0-.1.51v.015q0 .079.01.152c.114.027.278.074.406.138a1 1 0 0 1-.011-.172.8.8 0 0 1 .058-.278.5.5 0 0 1 .139-.2.26.26 0 0 1 .182-.069.26.26 0 0 1 .178.081c.055.054.094.12.124.21.029.086.042.17.04.27l-.002.012a.8.8 0 0 1-.057.277c-.024.059-.089.106-.122.145.046.016.09.03.146.052a5 5 0 0 1 .248.102 1.2 1.2 0 0 0 .244-.763 1.2 1.2 0 0 0-.11-.495.9.9 0 0 0-.294-.37.64.64 0 0 0-.39-.133z"/></symbol>
+<symbol id="i-download" viewBox="0 0 16 16">  <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5"/>  <path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708z"/></symbol>
+<symbol id="i-copy" viewBox="0 0 16 16">  <path fill-rule="evenodd" d="M4 2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm2-1a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1zM2 5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1h1v1a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h1v1z"/></symbol>
+<symbol id="i-comment" viewBox="0 0 16 16">  <path d="M14 1a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4.414A2 2 0 0 0 3 11.586l-2 2V2a1 1 0 0 1 1-1zM2 0a2 2 0 0 0-2 2v12.793a.5.5 0 0 0 .854.353l2.853-2.853A1 1 0 0 1 4.414 12H14a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2z"/></symbol>
+<symbol id="i-check2" viewBox="0 0 16 16">  <path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0"/></symbol>
+<symbol id="i-sun" viewBox="0 0 16 16">  <path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6m0 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8M8 0a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 0m0 13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 13m8-5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2a.5.5 0 0 1 .5.5M3 8a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2A.5.5 0 0 1 3 8m10.657-5.657a.5.5 0 0 1 0 .707l-1.414 1.415a.5.5 0 1 1-.707-.708l1.414-1.414a.5.5 0 0 1 .707 0m-9.193 9.193a.5.5 0 0 1 0 .707L3.05 13.657a.5.5 0 0 1-.707-.707l1.414-1.414a.5.5 0 0 1 .707 0m9.193 2.121a.5.5 0 0 1-.707 0l-1.414-1.414a.5.5 0 0 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .707M4.464 4.465a.5.5 0 0 1-.707 0L2.343 3.05a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .708"/></symbol>
+<symbol id="i-moon-stars" viewBox="0 0 16 16">  <path d="M6 .278a.77.77 0 0 1 .08.858 7.2 7.2 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277q.792-.001 1.533-.16a.79.79 0 0 1 .81.316.73.73 0 0 1-.031.893A8.35 8.35 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.75.75 0 0 1 6 .278M4.858 1.311A7.27 7.27 0 0 0 1.025 7.71c0 4.02 3.279 7.276 7.319 7.276a7.32 7.32 0 0 0 5.205-2.162q-.506.063-1.029.063c-4.61 0-8.343-3.714-8.343-8.29 0-1.167.242-2.278.681-3.286"/>  <path d="M10.794 3.148a.217.217 0 0 1 .412 0l.387 1.162c.173.518.579.924 1.097 1.097l1.162.387a.217.217 0 0 1 0 .412l-1.162.387a1.73 1.73 0 0 0-1.097 1.097l-.387 1.162a.217.217 0 0 1-.412 0l-.387-1.162A1.73 1.73 0 0 0 9.31 6.593l-1.162-.387a.217.217 0 0 1 0-.412l1.162-.387a1.73 1.73 0 0 0 1.097-1.097zM13.863.099a.145.145 0 0 1 .274 0l.258.774c.115.346.386.617.732.732l.774.258a.145.145 0 0 1 0 .274l-.774.258a1.16 1.16 0 0 0-.732.732l-.258.774a.145.145 0 0 1-.274 0l-.258-.774a1.16 1.16 0 0 0-.732-.732l-.774-.258a.145.145 0 0 1 0-.274l.774-.258c.346-.115.617-.386.732-.732z"/></symbol>
+<symbol id="i-cup-hot" viewBox="0 0 16 16">  <path fill-rule="evenodd" d="M.5 6a.5.5 0 0 0-.488.608l1.652 7.434A2.5 2.5 0 0 0 4.104 16h5.792a2.5 2.5 0 0 0 2.44-1.958l.131-.59a3 3 0 0 0 1.3-5.854l.221-.99A.5.5 0 0 0 13.5 6zM13 12.5a2 2 0 0 1-.316-.025l.867-3.898A2.001 2.001 0 0 1 13 12.5M2.64 13.825 1.123 7h11.754l-1.517 6.825A1.5 1.5 0 0 1 9.896 15H4.104a1.5 1.5 0 0 1-1.464-1.175"/>  <path d="m4.4.8-.003.004-.014.019a4 4 0 0 0-.204.31 2 2 0 0 0-.141.267c-.026.06-.034.092-.037.103v.004a.6.6 0 0 0 .091.248c.075.133.178.272.308.445l.01.012c.118.158.26.347.37.543.112.2.22.455.22.745 0 .188-.065.368-.119.494a3 3 0 0 1-.202.388 5 5 0 0 1-.253.382l-.018.025-.005.008-.002.002A.5.5 0 0 1 3.6 4.2l.003-.004.014-.019a4 4 0 0 0 .204-.31 2 2 0 0 0 .141-.267c.026-.06.034-.092.037-.103a.6.6 0 0 0-.09-.252A4 4 0 0 0 3.6 2.8l-.01-.012a5 5 0 0 1-.37-.543A1.53 1.53 0 0 1 3 1.5c0-.188.065-.368.119-.494.059-.138.134-.274.202-.388a6 6 0 0 1 .253-.382l.025-.035A.5.5 0 0 1 4.4.8m3 0-.003.004-.014.019a4 4 0 0 0-.204.31 2 2 0 0 0-.141.267c-.026.06-.034.092-.037.103v.004a.6.6 0 0 0 .091.248c.075.133.178.272.308.445l.01.012c.118.158.26.347.37.543.112.2.22.455.22.745 0 .188-.065.368-.119.494a3 3 0 0 1-.202.388 5 5 0 0 1-.253.382l-.018.025-.005.008-.002.002A.5.5 0 0 1 6.6 4.2l.003-.004.014-.019a4 4 0 0 0 .204-.31 2 2 0 0 0 .141-.267c.026-.06.034-.092.037-.103a.6.6 0 0 0-.09-.252A4 4 0 0 0 6.6 2.8l-.01-.012a5 5 0 0 1-.37-.543A1.53 1.53 0 0 1 6 1.5c0-.188.065-.368.119-.494.059-.138.134-.274.202-.388a6 6 0 0 1 .253-.382l.025-.035A.5.5 0 0 1 7.4.8m3 0-.003.004-.014.019a4 4 0 0 0-.204.31 2 2 0 0 0-.141.267c-.026.06-.034.092-.037.103v.004a.6.6 0 0 0 .091.248c.075.133.178.272.308.445l.01.012c.118.158.26.347.37.543.112.2.22.455.22.745 0 .188-.065.368-.119.494a3 3 0 0 1-.202.388 5 5 0 0 1-.252.382l-.019.025-.005.008-.002.002A.5.5 0 0 1 9.6 4.2l.003-.004.014-.019a4 4 0 0 0 .204-.31 2 2 0 0 0 .141-.267c.026-.06.034-.092.037-.103a.6.6 0 0 0-.09-.252A4 4 0 0 0 9.6 2.8l-.01-.012a5 5 0 0 1-.37-.543A1.53 1.53 0 0 1 9 1.5c0-.188.065-.368.119-.494.059-.138.134-.274.202-.388a6 6 0 0 1 .253-.382l.025-.035A.5.5 0 0 1 10.4.8"/></symbol>
+<symbol id="i-arrow-counterclockwise" viewBox="0 0 16 16">  <path fill-rule="evenodd" d="M8 3a5 5 0 1 1-4.546 2.914.5.5 0 0 0-.908-.417A6 6 0 1 0 8 2z"/>  <path d="M8 4.466V.534a.25.25 0 0 0-.41-.192L5.23 2.308a.25.25 0 0 0 0 .384l2.36 1.966A.25.25 0 0 0 8 4.466"/></symbol>
+<symbol id="i-exclamation-triangle" viewBox="0 0 16 16">  <path d="M7.938 2.016A.13.13 0 0 1 8.002 2a.13.13 0 0 1 .063.016.15.15 0 0 1 .054.057l6.857 11.667c.036.06.035.124.002.183a.2.2 0 0 1-.054.06.1.1 0 0 1-.066.017H1.146a.1.1 0 0 1-.066-.017.2.2 0 0 1-.054-.06.18.18 0 0 1 .002-.183L7.884 2.073a.15.15 0 0 1 .054-.057m1.044-.45a1.13 1.13 0 0 0-1.96 0L.165 13.233c-.457.778.091 1.767.98 1.767h13.713c.889 0 1.438-.99.98-1.767z"/>  <path d="M7.002 12a1 1 0 1 1 2 0 1 1 0 0 1-2 0M7.1 5.995a.905.905 0 1 1 1.8 0l-.35 3.507a.552.552 0 0 1-1.1 0z"/></symbol>
+</svg>
+
+<a class="visually-hidden-focusable skip-link" href="#main">Skip to content</a>
+
+<nav class="navbar navbar-expand-lg sticky-top site-nav" data-bs-theme="dark" aria-label="Main">
+  <div class="container-xl">
+    <a class="navbar-brand" href="#top">
+      <img src="assets/img/icon.png" width="34" height="34" alt="">Signiff
+    </a>
+    <div class="d-flex align-items-center gap-2 order-lg-2">
+      <button class="btn btn-icon" type="button" id="theme-toggle" aria-label="Switch to dark theme">
+        <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon-stars"/></svg>
+        <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"/></svg>
+      </button>
+      <a class="btn btn-lit btn-sm d-none d-sm-inline-flex" href="#download">Download</a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav" aria-expanded="false" aria-label="Menu">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+    </div>
+    <div class="collapse navbar-collapse" id="nav">
+      <ul class="navbar-nav mx-lg-auto">
+        <li class="nav-item"><a class="nav-link" href="#difference">The difference</a></li>
+        <li class="nav-item"><a class="nav-link" href="#how">How it works</a></li>
+        <li class="nav-item"><a class="nav-link" href="#features">Features</a></li>
+        <li class="nav-item"><a class="nav-link" href="#setup">Setup</a></li>
+        <li class="nav-item"><a class="nav-link" href="#faq">FAQ</a></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<main id="main">
+
+  <!-- Hero -->
+  <header class="hero" id="top">
+    <div class="container-xl hero-inner">
+      <div class="hero-text">
+        <h1>Read the changes that matter.</h1>
+        <p class="hero-lead">Signiff is a desktop inbox for the work your coding agents finish. Every change arrives explained, refactoring is folded away, and you merge, revert or send it back from the same window.</p>
+        <div class="d-flex flex-wrap gap-3">
+          <a class="btn btn-lit btn-lg" id="hero-download" href="#download">
+            <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Download Signiff</span>
+          </a>
+          <a class="btn btn-ghost btn-lg" href="#difference">See the difference</a>
+        </div>
+        <p class="hero-meta">Free for Windows, macOS and Linux</p>
+      </div>
+      <!-- The app icon, enlarged: many dim lines, one that matters. -->
+      <div class="hero-lines" aria-hidden="true">
+        <i style="--w:62%"></i><i style="--w:70%"></i>
+        <i class="lit" style="--w:82%"><svg viewBox="0 0 24 48"><path d="M4 6 L20 24 L4 42"/></svg></i>
+        <i style="--w:70%"></i><i style="--w:62%"></i>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main window screenshot: CSS shows the one for the current theme. -->
+  <section class="shot-wrap container-xl" aria-label="The main window">
+    <figure class="shot">
+      <div class="shot-frame">
+        <img class="shot-light" src="assets/img/main_light.png" width="1478" height="879" loading="lazy"
+             alt="Signiff main window with a review open, light theme">
+        <img class="shot-dark" src="assets/img/main_dark.png" width="1478" height="879" loading="lazy"
+             alt="Signiff main window with a review open, dark theme">
+      </div>
+      <figcaption>One tab per finished task: the reading order on the left, the code in the middle, the reason for each change right above it.</figcaption>
+    </figure>
+  </section>
+
+  <!-- Raw diff vs Signiff -->
+  <section class="section" id="difference">
+    <div class="container-xl">
+      <div class="section-head">
+        <h2>The same pull request, read two ways</h2>
+        <p>A raw diff gives a renamed function the same weight as a changed timeout. Switch the view and see what is left to read.</p>
+      </div>
+
+      <div class="demo">
+        <div class="demo-bar">
+          <div>
+            <h3>Add retry to payment webhook</h3>
+            <p>The payment provider drops some calls, so a failed delivery has to be sent again.</p>
+          </div>
+          <div class="switch" role="radiogroup" aria-label="How to show the diff">
+            <input type="radio" name="view" id="view-raw" autocomplete="off"><label for="view-raw">Raw diff</label>
+            <input type="radio" name="view" id="view-signiff" autocomplete="off" checked><label for="view-signiff">Signiff</label>
+          </div>
+        </div>
+
+        <div class="hunks">
+          <article class="hunk h-retry">
+            <p class="file"><span class="path">src/webhook/<b>retry.rs</b></span><span class="stat"><i>+7</i> <em>&minus;1</em></span></p>
+            <div class="note note-sig">
+              <svg class="icon" aria-hidden="true"><use href="#i-comment"/></svg>
+              <div>
+                <p class="kind kind-sig">Significant</p>
+                <p class="what">Retries the delivery before giving up.</p>
+                <p class="why">One lost call meant an order that never became paid. The task asks for at-least-once delivery.</p>
+              </div>
+            </div>
+            <p class="hbar"><span>@@ -21,3 +21,9 @@</span><span class="tools" aria-hidden="true"><span class="btn-fake">Comment</span><span class="box">Viewed</span></span></p>
+<pre tabindex="0"><span data-n="21"> pub async fn deliver_webhook(event: &amp;Event) -&gt; Result&lt;()&gt; {</span>
+<del data-n="22">-    send(event).await</del>
+<ins data-n="22">+    for attempt in 0..MAX_ATTEMPTS {</ins>
+<ins data-n="23">+        if send(event).await.is_ok() {</ins>
+<ins data-n="24">+            return Ok(());</ins>
+<ins data-n="25">+        }</ins>
+<ins data-n="26">+        sleep(backoff(attempt)).await;</ins>
+<ins data-n="27">+    }</ins>
+<ins data-n="28">+    Err(Error::Undelivered)</ins>
+<span data-n="29"> }</span></pre>
+          </article>
+
+          <article class="hunk h-client">
+            <p class="file"><span class="path">src/webhook/<b>client.rs</b></span><span class="stat"><i>+2</i> <em>&minus;1</em></span></p>
+            <div class="note note-warn">
+              <svg class="icon" aria-hidden="true"><use href="#i-comment"/></svg>
+              <div>
+                <p class="kind kind-warn"><svg class="icon" aria-hidden="true"><use href="#i-exclamation-triangle"/></svg>Refactor, not verified</p>
+                <p class="what">Moved the timeout into a constant.</p>
+                <p class="why">The check did not agree: 30 seconds became 5. This one stays open for you.</p>
+              </div>
+            </div>
+            <p class="hbar"><span>@@ -8,3 +8,4 @@</span><span class="tools" aria-hidden="true"><span class="btn-fake">Comment</span><span class="box">Viewed</span></span></p>
+<pre tabindex="0"><ins data-n="8">+const WEBHOOK_TIMEOUT: Duration = Duration::from_secs(5);</ins>
+<span data-n="9"> </span>
+<span data-n="10">     Client::builder()</span>
+<del data-n="10">-        .timeout(Duration::from_secs(30))</del>
+<ins data-n="11">+        .timeout(WEBHOOK_TIMEOUT)</ins></pre>
+          </article>
+
+          <article class="hunk h-rename foldable">
+            <button class="fold" type="button" aria-expanded="false" aria-controls="fold-rename"><span class="kind kind-ref">Refactor</span><span>Renamed <code>send_hook</code> to <code>deliver_webhook</code> in 2 places</span><span class="ok"><svg class="icon" aria-hidden="true"><use href="#i-check2"/></svg>verified rename</span></button>
+            <div class="collapsible" id="fold-rename"><div>
+              <p class="file"><span class="path">src/orders/<b>paid.rs</b></span><span class="stat"><i>+1</i> <em>&minus;1</em></span></p>
+              <p class="hbar"><span>@@ -40 +40 @@</span><span class="tools" aria-hidden="true"><span class="btn-fake">Comment</span><span class="box">Viewed</span></span></p>
+<pre tabindex="0"><del data-n="40">-    send_hook(&amp;event).await?;</del>
+<ins data-n="40">+    deliver_webhook(&amp;event).await?;</ins></pre>
+              <p class="file"><span class="path">src/orders/<b>refund.rs</b></span><span class="stat"><i>+1</i> <em>&minus;1</em></span></p>
+              <p class="hbar"><span>@@ -17 +17 @@</span><span class="tools" aria-hidden="true"><span class="btn-fake">Comment</span><span class="box">Viewed</span></span></p>
+<pre tabindex="0"><del data-n="17">-    send_hook(&amp;refund.event()).await?;</del>
+<ins data-n="17">+    deliver_webhook(&amp;refund.event()).await?;</ins></pre>
+            </div></div>
+          </article>
+
+          <article class="hunk h-lock foldable">
+            <button class="fold" type="button" aria-expanded="false" aria-controls="fold-lock"><span class="kind kind-ref">Lock file</span><code>Cargo.lock</code></button>
+            <div class="collapsible" id="fold-lock"><div>
+              <p class="file"><span class="path"><b>Cargo.lock</b></span><span class="stat"><i>+2</i> <em>&minus;2</em></span></p>
+              <p class="hbar"><span>@@ -1204,3 +1204,3 @@</span><span class="tools" aria-hidden="true"><span class="btn-fake">Comment</span><span class="box">Viewed</span></span></p>
+<pre tabindex="0"><span data-n="1204"> name = "reqwest"</span>
+<del data-n="1205">-version = "0.12.4"</del>
+<ins data-n="1205">+version = "0.12.9"</ins>
+<del data-n="1206">-checksum = "566cafdd92868e0939d3fb961bd0dc25fcfaaed179291093b3d43e6b3150ea10"</del>
+<ins data-n="1206">+checksum = "a77c62af46e79de0a562e1a9849205ffcb7fc1238876e9bd743357570e04046f"</ins></pre>
+            </div></div>
+          </article>
+        </div>
+
+        <p class="demo-sum" aria-live="polite">
+          <span class="sum-raw"><strong>19 changed lines</strong> in alphabetical order, with no reasons given.</span>
+          <span class="sum-signiff"><strong>11 lines to read</strong>, most important first. The other 8 are one click away.</span>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="section section-tint" id="how">
+    <div class="container-xl">
+      <div class="row gx-xl-5 gy-5">
+        <div class="col-lg-5">
+          <div class="section-head mb-4">
+            <h2>Agents hand in. You read when it suits you.</h2>
+            <p>Signiff speaks MCP, so any agent that supports it can publish a review. Two agents or ten, the work lines up in one inbox.</p>
+          </div>
+          <div class="snippet" role="img" aria-label="Example of a publish_review call: the task, a note for a changed file and a reading order">
+<pre aria-hidden="true"><em>publish_review</em>({
+  task: {
+    title: <q>Add retry to payment webhook</q>,
+    summary: <q>The provider drops some calls…</q>
+  },
+  file_annotations: [{
+    path: <q>src/webhook/retry.rs</q>,
+    kind: <q>significant</q>,
+    what: <q>Retries the delivery</q>,
+    why:  <q>At-least-once is required</q>
+  }],
+  reading_order: [ … ]
+})</pre>
+          </div>
+        </div>
+        <div class="col-lg-6 offset-lg-1">
+          <ol class="steps">
+            <li>
+              <h3>The agent finishes a task</h3>
+              <p>It publishes the work with a short summary, a note on every changed file and the order it suggests you read them in.</p>
+            </li>
+            <li>
+              <h3>Signiff checks what it was told</h3>
+              <p>It computes the diff itself from your local clone, finds changes the agent left unexplained, and tests every “just a refactor” against the code’s syntax tree.</p>
+            </li>
+            <li>
+              <h3>The review waits in a tab</h3>
+              <p>Reviews are saved even while the app is closed. Come back tomorrow and they are all there, unread.</p>
+            </li>
+            <li>
+              <h3>You decide</h3>
+              <p>Merge, rebase, revert or send it back with comments. No agent can do any of that through Signiff; only you can.</p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section class="section" id="features">
+    <div class="container-xl">
+      <div class="section-head">
+        <h2>An agent’s label is a claim, so Signiff tests it</h2>
+        <p>Nothing disappears because an agent said it was harmless. How a change is shown depends on whether the claim holds up.</p>
+      </div>
+
+      <dl class="kinds">
+        <div><dt><span class="kind kind-sig">Significant</span></dt><dd>Open, with what changed and why written beside the code.</dd></div>
+        <div><dt><span class="kind kind-ref">Refactor, verified</span></dt><dd>Folded to one line once it proves to be only formatting, a move or a consistent rename.</dd></div>
+        <div><dt><span class="kind kind-warn">Refactor, not verified</span></dt><dd>Left open with a warning, because the behaviour may have changed.</dd></div>
+        <div><dt><span class="kind kind-none">No explanation</span></dt><dd>Open and highlighted, so a skipped change is the first thing you notice.</dd></div>
+      </dl>
+      <p class="kinds-foot">Refactor checks cover Rust, TypeScript, JavaScript, Python, Go and Java.</p>
+
+      <div class="row g-4 tiles">
+        <div class="col-lg-7">
+          <div class="tile tile-wine">
+            <h3>Every local action can be undone</h3>
+            <p>Before Signiff merges, rebases, reverts or discards anything, it saves a backup in your repository. A conflict leaves everything as it was.</p>
+            <ul class="log" aria-label="Example of the action history">
+              <li><span>Merged <code>retry-webhook</code> into <code>main</code></span><span class="log-act"><svg class="icon" aria-hidden="true"><use href="#i-arrow-counterclockwise"/></svg>Undo</span></li>
+              <li><span>Backup of <code>main</code> saved</span><span class="log-ok">done</span></li>
+              <li><span>Working tree is clean</span><span class="log-ok">done</span></li>
+            </ul>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="tile">
+            <h3>Comment, and the agent hears it</h3>
+            <p>Write on any change and send the review back. Your comments wait in a queue for the agent’s next task, go to the pull request, or land on your clipboard as a prompt.</p>
+            <div class="talk" aria-hidden="true">
+              <p class="you">Five seconds is too short for refunds. Keep 30.</p>
+              <p class="agent">Restored to 30 seconds in revision 2.</p>
+            </div>
+          </div>
+        </div>
+        <div class="col-lg-5">
+          <div class="tile">
+            <h3>GitHub, or only git</h3>
+            <p>A pull request with its CI status or a branch that never left your laptop: both open in the same view.</p>
+            <ul class="chips">
+              <li>Pull request</li><li>Local branch</li><li>Worktree</li><li>Commit range</li><li>Uncommitted changes</li>
+            </ul>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <div class="tile">
+            <h3>Hands stay on the keyboard</h3>
+            <p>Walk a review from the first new type to the last piece of logic without reaching for the mouse.</p>
+            <ul class="keys">
+              <li><span><kbd>J</kbd> <kbd>K</kbd></span>Next, previous change</li>
+              <li><span><kbd>N</kbd></span>Next step</li>
+              <li><span><kbd>V</kbd></span>Mark as viewed</li>
+              <li><span><kbd>F</kbd></span>Fill the window</li>
+              <li><span><kbd>T</kbd></span>Next review</li>
+              <li><span><kbd>R</kbd></span>Mark reviewed</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="local">
+        <h3>Your code stays on your computer</h3>
+        <p>Diffs come from your own clone and reviews live in a local database. Signiff never calls an AI model, and your GitHub token is kept in the system keychain.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Setup -->
+  <section class="section section-tint" id="setup">
+    <div class="container-xl">
+      <div class="row gx-xl-5 gy-4 align-items-start">
+        <div class="col-lg-5">
+          <div class="section-head mb-0">
+            <h2>Connected in one command</h2>
+            <p>The first-run wizard shows this line with the right path already filled in, tests the connection, and offers a short note for your agent’s instruction file. You see the change to that file before it is written.</p>
+          </div>
+        </div>
+        <div class="col-lg-7">
+          <ul class="nav nav-pills agent-tabs" role="tablist" aria-label="Your agent">
+            <li class="nav-item" role="presentation"><button class="nav-link active" id="t-claude" data-bs-toggle="pill" data-bs-target="#p-claude" type="button" role="tab" aria-controls="p-claude" aria-selected="true">Claude Code</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" id="t-codex" data-bs-toggle="pill" data-bs-target="#p-codex" type="button" role="tab" aria-controls="p-codex" aria-selected="false" tabindex="-1">Codex CLI</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" id="t-cursor" data-bs-toggle="pill" data-bs-target="#p-cursor" type="button" role="tab" aria-controls="p-cursor" aria-selected="false" tabindex="-1">Cursor</button></li>
+            <li class="nav-item" role="presentation"><button class="nav-link" id="t-other" data-bs-toggle="pill" data-bs-target="#p-other" type="button" role="tab" aria-controls="p-other" aria-selected="false" tabindex="-1">Other</button></li>
+          </ul>
+          <div class="tab-content">
+            <div class="tab-pane show active" id="p-claude" role="tabpanel" aria-labelledby="t-claude" tabindex="0">
+              <p>Run in a terminal, then start a new session:</p>
+              <div class="cmd"><pre>claude mcp add signiff -- &lt;path-to-signiff-mcp&gt;</pre></div>
+            </div>
+            <div class="tab-pane" id="p-codex" role="tabpanel" aria-labelledby="t-codex" tabindex="0">
+              <p>Run in a terminal, then start a new session:</p>
+              <div class="cmd"><pre>codex mcp add signiff -- &lt;path-to-signiff-mcp&gt;</pre></div>
+            </div>
+            <div class="tab-pane" id="p-cursor" role="tabpanel" aria-labelledby="t-cursor" tabindex="0">
+              <p>Add to <code>~/.cursor/mcp.json</code>:</p>
+              <div class="cmd"><pre>{
+  "mcpServers": {
+    "signiff": { "command": "&lt;path-to-signiff-mcp&gt;" }
+  }
+}</pre></div>
+            </div>
+            <div class="tab-pane" id="p-other" role="tabpanel" aria-labelledby="t-other" tabindex="0">
+              <p>Any MCP client that can start a local (stdio) server works. Most accept this:</p>
+              <div class="cmd"><pre>{
+  "mcpServers": {
+    "signiff": { "command": "&lt;path-to-signiff-mcp&gt;" }
+  }
+}</pre></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Download -->
+  <section class="download" id="download" data-bs-theme="dark">
+    <div class="container-xl">
+      <div class="section-head">
+        <h2>Download Signiff</h2>
+        <p id="release-info">Free, and it keeps itself up to date.</p>
+      </div>
+      <div class="row g-0 platforms">
+        <div class="col-lg-4 platform" data-os="windows">
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-windows"/></svg>Windows</h3>
+          <a class="btn btn-lit" data-asset="-setup\.exe$" href="https://github.com/Mansiper/Signiff/releases/latest" target="_blank">Download installer</a>
+          <p class="alt">Also as <a data-asset="\.msi$" href="https://github.com/Mansiper/Signiff/releases/latest" target="_blank">.msi</a></p>
+          <p class="hint">Installs for your user, no admin rights needed.</p>
+        </div>
+        <div class="col-lg-4 platform" data-os="macos">
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-apple"/></svg>macOS</h3>
+          <a class="btn btn-lit" data-asset="\.dmg$" href="https://github.com/Mansiper/Signiff/releases/latest" target="_blank">Download .dmg</a>
+          <p class="alt">Universal build</p>
+          <p class="hint">Runs on Apple silicon and Intel.</p>
+        </div>
+        <div class="col-lg-4 platform" data-os="linux">
+          <h3><svg class="icon" aria-hidden="true"><use href="#i-tux"/></svg>Linux</h3>
+          <a class="btn btn-lit" data-asset="\.AppImage$" href="https://github.com/Mansiper/Signiff/releases/latest" target="_blank">Download AppImage</a>
+          <p class="alt">Also as <a data-asset="\.deb$" href="https://github.com/Mansiper/Signiff/releases/latest" target="_blank">.deb</a></p>
+          <p class="hint">For 64-bit x86 distributions.</p>
+        </div>
+      </div>
+      <p class="download-foot">Windows SmartScreen or macOS Gatekeeper may ask you to confirm the first start. <a href="https://github.com/Mansiper/Signiff/releases" target="_blank">All versions and release notes</a></p>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="section" id="faq">
+    <div class="container-xl">
+      <div class="row gx-xl-5 gy-4">
+        <div class="col-lg-4"><h2>Questions</h2></div>
+        <div class="col-lg-8">
+          <div class="accordion accordion-flush" id="faq-list">
+            <div class="accordion-item">
+              <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#q1" aria-expanded="false" aria-controls="q1">Is it free? Is it open source?</button></h3>
+              <div id="q1" class="accordion-collapse collapse"><div class="accordion-body">Yes to both. Signiff is free and open source under the MIT licence; the <a href="https://github.com/Mansiper/Signiff">code is on GitHub</a>. If the app saves you time, you can <a href="https://buymeacoffee.com/mansiper">buy the author a coffee</a>.</div></div>
+            </div>
+            <div class="accordion-item">
+              <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#q2" aria-expanded="false" aria-controls="q2">Do I need a GitHub account?</button></h3>
+              <div id="q2" class="accordion-collapse collapse"><div class="accordion-body">No. Branches, worktrees, commit ranges and uncommitted changes work with plain git. Connect GitHub only if you want to review and merge pull requests.</div></div>
+            </div>
+            <div class="accordion-item">
+              <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#q3" aria-expanded="false" aria-controls="q3">Does Signiff send my code to an AI?</button></h3>
+              <div id="q3" class="accordion-collapse collapse"><div class="accordion-body">No. The explanations are written by the agent you already use. Signiff only checks and displays them.</div></div>
+            </div>
+            <div class="accordion-item">
+              <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#q4" aria-expanded="false" aria-controls="q4">What if the agent has already merged its work?</button></h3>
+              <div id="q4" class="accordion-collapse collapse"><div class="accordion-body">The review still arrives. You read it the same way, and if something is wrong you can revert the merge with a local commit or a revert pull request.</div></div>
+            </div>
+            <div class="accordion-item">
+              <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#q5" aria-expanded="false" aria-controls="q5">Can an agent on another computer send me reviews?</button></h3>
+              <div id="q5" class="accordion-collapse collapse"><div class="accordion-body">Yes, if you turn it on. Start <code>signiff-mcp --listen</code> on your computer and the agent connects with a token. Remote agents can only publish pull requests of repositories you have already cloned. The connection is not encrypted by itself, so put a tunnel or a TLS proxy in front of a public port.</div></div>
+            </div>
+            <div class="accordion-item">
+              <h3 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#q6" aria-expanded="false" aria-controls="q6">How do updates work?</button></h3>
+              <div id="q6" class="accordion-collapse collapse"><div class="accordion-body">Signiff checks at start and once a day, downloads a new version in the background and installs it when you quit. Every update has to carry a valid signature.</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container-xl">
+    <p class="mb-0"><img src="assets/img/icon.png" width="24" height="24" alt="">Signiff <span>significant + diff</span></p>
+    <ul>
+      <li><a href="https://github.com/Mansiper/Signiff/releases" target="_blank">Releases</a></li>
+      <li><a href="https://github.com/Mansiper/Signiff/issues" target="_blank">Report a problem</a></li>
+      <li><a href="https://buymeacoffee.com/mansiper" target="_blank"><svg class="icon" aria-hidden="true"><use href="#i-cup-hot"/></svg>Buy me a coffee</a></li>
+    </ul>
+  </div>
+</footer>
+
+<script src="assets/vendor/bootstrap.bundle.min.js"></script>
+<script src="assets/js/site.js"></script>
+</body>
+</html>

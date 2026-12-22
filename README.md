@@ -4,8 +4,7 @@ A desktop app for reviewing what your coding agent changed. The agent publishes 
 (a diff with the task, its reasoning and per-hunk annotations) through an MCP server; the
 review shows up as a tab in Signiff, where you read it, merge, revert or send comments back.
 
-It runs on Windows, macOS and Linux (Tauri, Rust, Svelte). The full design is in
-[`docs/PLAN.md`](docs/PLAN.md) in the owner's checkout.
+It runs on Windows, macOS and Linux (Tauri, Rust, Svelte).
 
 ## Using it
 
@@ -88,6 +87,12 @@ node scripts/smoke.mjs ../target/release/signiff ../target/release/signiff-mcp
 data directory and passes when the window has drawn that review (use `xvfb-run` on a Linux
 machine without a display).
 
+## Landing page
+
+The landing page lives in `site/` (static, no build step; open `site/index.html`). Its main
+screenshots are `site/assets/img/main_light.png` and `main_dark.png`. GitHub Pages serves it at
+`https://mansiper.github.io/Signiff/` (deployed by `pages.yml` when `site/` changes on `master`).
+
 ## Releasing (maintainer)
 
 1. Once: `npm run tauri signer generate -- -w ~/.tauri/signiff.key`. Put the **public** key into
@@ -96,14 +101,14 @@ machine without a display).
 2. Optional signing secrets are listed at the top of `.github/workflows/release.yml`.
 3. Set the same version in `Cargo.toml`, `app/package.json` and `tauri.conf.json`, then push a
    tag `vX.Y.Z`. The workflow creates a **draft** release with the installers and `latest.json`;
-   publish it by hand. Publishing triggers `.github/workflows/publish-manifest.yml`, which copies
-   the release's `latest.json` to the `Mansiper/SigniffLanding` repository (GitHub Pages, branch
-   `main`, root), so the app finds it at `https://mansiper.github.io/SigniffLanding/latest.json`.
-   Once: add the secret `LANDING_TOKEN` (fine-grained token, *Contents: read and write* on
-   SigniffLanding only) to this repository.
+   publish it by hand. Publishing triggers `.github/workflows/pages.yml`, which deploys `site/`
+   with the release's `latest.json`, so the app finds it at
+   `https://mansiper.github.io/Signiff/latest.json`.
+   Once: set *Settings → Pages → Source* to *GitHub Actions*, and in *Settings → Environments →
+   github-pages* allow tags `v*` to deploy (a release runs from its tag).
 
-`latest.json` (made by the release workflow; the installers stay on the release, only this file
-is on Pages):
+`latest.json` (made by the release workflow; the installers stay on the release, a copy of this
+file is on Pages):
 
 ```json
 {
