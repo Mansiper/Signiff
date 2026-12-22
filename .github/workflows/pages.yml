@@ -1,0 +1,44 @@
+name: Landing page
+
+# Deploys `site/` to GitHub Pages (https://mansiper.github.io/Signiff/), with the signed updater
+# manifest of the latest published release as `latest.json` (the URL the app checks).
+on:
+  push:
+    branches: [master]
+    paths: [site/**, .github/workflows/pages.yml]
+  release:
+    types: [released]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master # a release event would otherwise check out the page as it was at the tag
+      - name: Add the latest release's manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq length)
+          if [ "$count" = 0 ]; then echo "No release yet: keeping site/latest.json"; exit 0; fi
+          gh release download --pattern latest.json --output site/latest.json --clobber
+          jq -e '.version and (.platforms | length > 0) and ([.platforms[] | .url and .signature] | all)' site/latest.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
