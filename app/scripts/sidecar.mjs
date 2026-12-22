@@ -27,7 +27,11 @@ mkdirSync(out, { recursive: true });
 const destination = join(out, `signiff-mcp-${wanted}${exe(wanted)}`);
 
 if (wanted === "universal-apple-darwin") {
-  const parts = ["aarch64-apple-darwin", "x86_64-apple-darwin"].map(build);
+  const parts = ["aarch64-apple-darwin", "x86_64-apple-darwin"].map((triple) => {
+    const built = build(triple);
+    copyFileSync(built, join(out, `signiff-mcp-${triple}${exe(triple)}`));
+    return built;
+  });
   run("lipo", ["-create", "-output", destination, ...parts]);
 } else {
   copyFileSync(build(wanted), destination);
