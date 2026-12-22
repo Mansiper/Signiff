@@ -23,16 +23,20 @@ jobs:
             target: ""
             args: ""
             release-dir: target/release
+            run-dir: target/release
           - name: macOS (universal)
             os: macos-latest
             target: universal-apple-darwin
             args: --target universal-apple-darwin
             release-dir: target/universal-apple-darwin/release
+            # only the app bundle holds the universal signiff-mcp
+            run-dir: target/universal-apple-darwin/release/bundle/macos/Signiff.app/Contents/MacOS
           - name: Linux
             os: ubuntu-22.04
             target: ""
             args: ""
             release-dir: target/release
+            run-dir: target/release
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -77,7 +81,7 @@ jobs:
         working-directory: app
         run: |
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
-          node scripts/smoke.mjs "../${{ matrix.release-dir }}/signiff$ext" "../${{ matrix.release-dir }}/signiff-mcp$ext"
+          node scripts/smoke.mjs "../${{ matrix.run-dir }}/signiff$ext" "../${{ matrix.run-dir }}/signiff-mcp$ext"
       - name: Smoke test (Linux, under a virtual display)
         if: runner.os == 'Linux'
         working-directory: app
