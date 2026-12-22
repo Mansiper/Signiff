@@ -1,11 +1,11 @@
 name: Landing page
 
-# Deploys `site/` to GitHub Pages (https://mansiper.github.io/Signiff/), with the signed updater
+# Deploys `docs/` to GitHub Pages (https://mansiper.github.io/Signiff/), with the signed updater
 # manifest of the latest published release as `latest.json` (the URL the app checks).
 on:
   push:
     branches: [master]
-    paths: [site/**, .github/workflows/pages.yml]
+    paths: [docs/**, .github/workflows/pages.yml]
   release:
     types: [released]
   workflow_dispatch:
@@ -35,10 +35,10 @@ jobs:
         run: |
           count=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq length)
           if [ "$count" = 0 ]; then echo "No release yet: deploying without latest.json"; exit 0; fi
-          gh release download --pattern latest.json --output site/latest.json --clobber
-          jq -e '.version and (.platforms | length > 0) and ([.platforms[] | .url and .signature] | all)' site/latest.json
+          gh release download --pattern latest.json --output docs/latest.json --clobber
+          jq -e '.version and (.platforms | length > 0) and ([.platforms[] | .url and .signature] | all)' docs/latest.json
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: docs
       - id: deploy
         uses: actions/deploy-pages@v4

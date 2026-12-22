@@ -89,9 +89,9 @@ machine without a display).
 
 ## Landing page
 
-The landing page lives in `site/` (static, no build step; open `site/index.html`). Its main
-screenshots are `site/assets/img/main_light.png` and `main_dark.png`. GitHub Pages serves it at
-`https://mansiper.github.io/Signiff/` (deployed by `pages.yml` when `site/` changes on `master`).
+The landing page lives in `docs/` (static, no build step; open `docs/index.html`). Its main
+screenshots are `docs/assets/img/main_light.png` and `main_dark.png`. GitHub Pages serves it at
+`https://mansiper.github.io/Signiff/` (deployed by `pages.yml` when `docs/` changes on `master`).
 
 ## Releasing (maintainer)
 
@@ -101,7 +101,7 @@ screenshots are `site/assets/img/main_light.png` and `main_dark.png`. GitHub Pag
 2. Optional signing secrets are listed at the top of `.github/workflows/release.yml`.
 3. Set the same version in `Cargo.toml`, `app/package.json` and `tauri.conf.json`, then push a
    tag `vX.Y.Z`. The workflow creates a **draft** release with the installers and `latest.json`;
-   publish it by hand. Publishing triggers `.github/workflows/pages.yml`, which deploys `site/`
+   publish it by hand. Publishing triggers `.github/workflows/pages.yml`, which deploys `docs/`
    with the release's `latest.json`, so the app finds it at
    `https://mansiper.github.io/Signiff/latest.json`.
    Once: set *Settings → Pages → Source* to *GitHub Actions*, and in *Settings → Environments →
