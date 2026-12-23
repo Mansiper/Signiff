@@ -9,15 +9,10 @@ read-only here: you comment and decide, the agent edits.
 
 Free, open source, for Windows, macOS and Linux.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/img/main_dark.png">
-  <img alt="A review in Signiff: the task, the reading order and an explained diff" src="docs/assets/img/main_light.png">
-</picture>
-
 ## Features
 
 - **One inbox** for every agent that supports MCP, with a tray icon and notifications.
-- **Explained changes:** each change shows what was done and why, in a suggested reading order.
+- **Explained changes:** each change shows what was done and why, with a reading order when the agent suggests one.
   Changes without an explanation are marked as unexplained.
 - **Checked refactoring:** format-only changes, renames and moves are tested against the syntax
   tree (Rust, TypeScript, JavaScript, Python, Go, Java). A claim that does not hold up is flagged.
@@ -77,11 +72,12 @@ in the tray (or waits, per setting).
 | Keys | Action |
 | --- | --- |
 | `j` / `k` | Next / previous significant change |
-| `n`, `Alt+←` / `Alt+→` | Next step, previous / next step |
+| `n` | Next step |
+| `Alt+←` / `Alt+→` | Previous / next step |
 | `v` | Mark as viewed |
 | `r` | Mark the review reviewed |
 | `f` | Full screen |
-| `t`, `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next tab, next / previous tab |
+| `t`, `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next tab, next / previous tab (also `Alt+Tab` on macOS and Linux) |
 | `Ctrl+W` | Close the tab (marks it reviewed) |
 | `Ctrl` `+` / `−` / `0` | Code font size |
 | `Ctrl+S` | Save settings |
