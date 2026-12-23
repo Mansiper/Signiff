@@ -199,6 +199,7 @@ html[data-bs-theme="dark"] .site-nav { background: var(--wine-800); }
   margin-bottom: 1.6rem;
 }
 .hero-lead { font-size: clamp(1.1rem, 1.02rem + .35vw, 1.28rem); line-height: 1.55; color: #f0d3dc; max-width: 35rem; margin-bottom: 2.1rem; }
+.hero-for { max-width: 35rem; margin: -1rem 0 2.1rem; padding-left: 1rem; border-left: 3px solid var(--lit); color: #e2b4c3; }
 .hero-meta { margin: 1.25rem 0 0; font-size: 1rem; color: #e2b4c3; }
 
 .hero-lines { position: absolute; top: clamp(5rem, 2rem + 6.5vw, 8rem); left: 62%; width: clamp(24rem, 36vw, 40rem); display: none; flex-direction: column; gap: 1.9rem; }
