@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { allKinds, bounds, extend, room, wholeFile, type Filters, type More, type Order } from "./display";
+  import { allKinds, bounds, extend, preview, room, truncate, wholeFile, type Filters, type More, type Order } from "./display";
 
   /** What the user chose in each tab, kept while the app runs. */
   interface TabView {
@@ -7,6 +7,8 @@
     bySteps?: boolean;
     showWhitespace: boolean;
     filters: Filters;
+    /** Hunks (by ID) whose changes the user collapsed. */
+    folded?: Record<string, boolean>;
   }
   const tabs = new Map<number, TabView>();
 </script>
@@ -16,6 +18,7 @@
   import { m } from "./paraglide/messages.js";
   import {
     counts,
+    isShown,
     isSignificantRow,
     isStepRow,
     neighbour,
@@ -88,8 +91,11 @@
   let stepNo = $state(0);
   let showWhitespace = $state(tab.showWhitespace);
   let filters = $state({ ...tab.filters });
+  let folded = $state<Record<string, boolean>>({ ...tab.folded });
+  /** Big files (by path) the user asked to see in full. */
+  let shownAll = $state<Record<string, boolean>>({});
   $effect(() => {
-    Object.assign(tab, { order: chosenOrder, bySteps, showWhitespace, filters: { ...filters } });
+    Object.assign(tab, { order: chosenOrder, bySteps, showWhitespace, filters: { ...filters }, folded: { ...folded } });
   });
 
   const files = $derived(revision?.files ?? []);
@@ -136,6 +142,22 @@
     ),
   );
   const STEP = 20;
+
+  /** The hunks of big files that are not shown in full: how many lines of each are. */
+  const cuts = $derived(
+    new Map(
+      (compare?.files ?? files).flatMap((file) => {
+        const visible = file.hunks.filter((hunk) => isShown(hunk, showWhitespace));
+        const cut = preview(visible);
+        const hidden = visible
+          .filter((hunk) => hunk.id in cut)
+          .reduce((total, hunk) => total + hunk.text.split("\n").length - 1 - cut[hunk.id], 0);
+        return Object.entries(cut).map(
+          ([id, lines]) => [id, { path: file.path, lines, hidden }] as const,
+        );
+      }),
+    ),
+  );
 
   const isOld = $derived(!!revision && revision.number !== revision.revisions.at(-1)?.number);
   const compared = $derived(sections(compare?.files ?? [], [], "tree", showWhitespace, allKinds));
@@ -255,6 +277,13 @@
     return lines ? extend(hunk, lines, more[hunk.id]) : hunk;
   }
 
+  /** For a cut hunk of a big file: its lines to show, and how many the whole file leaves out. */
+  function cut(hunk: Hunk) {
+    const at = cuts.get(hunk.id);
+    if (!at || shownAll[at.path] || wholeFiles[at.path]) return undefined;
+    return at;
+  }
+
   /** Lines that can still be revealed around a hunk; nothing until the file's length is known. */
   function left(hunk: Hunk): More {
     const at = placed.get(hunk.id);
@@ -368,6 +397,7 @@
       : diffRows.find((row) => "file" in row && row.file.path === path)?.key;
     if (!key) return;
     expanded[key] = true;
+    if (hunkId) delete folded[hunkId];
     reveal(key);
   }
 
@@ -563,8 +593,16 @@
     {/if}
     <div class="range">
       <span class="header">{hunk.header}</span>
-      {#if annotated}
-        <span class="tools">
+      <span class="tools">
+        <button
+          class="fold"
+          aria-expanded={!folded[hunk.id]}
+          onclick={() => (folded[hunk.id] = !folded[hunk.id])}
+        >
+          <span aria-hidden="true">{folded[hunk.id] ? "▸" : "▾"}</span>
+          {folded[hunk.id] ? m.expand_changes() : m.collapse_changes()}
+        </button>
+        {#if annotated}
           {#if !(hunk.id in drafts)}
             <button onclick={() => (drafts[hunk.id] = hunk.comment ?? "")}>
               {hunk.comment ? m.comment_edit() : m.comment_add()}
@@ -574,9 +612,9 @@
             <input type="checkbox" checked={hunk.viewed} onchange={() => toggleViewed(hunk)} />
             {m.viewed()}
           </label>
-        </span>
-      {/if}
-    </div>
+        {/if}
+      </span>
+  </div>
     {#if annotated}
       {#if hunk.id in drafts}
         <div class="note">
@@ -595,16 +633,29 @@
         </div>
       {/if}
     {/if}
-    {#if annotated && left(hunk).above > 0}
-      <button class="more" onclick={() => showMore(hunk, "above")}>
-        ↑ {m.show_above({ count: Math.min(STEP, left(hunk).above) })}
-      </button>
-    {/if}
-    <HunkDiff hunk={shown(hunk)} {split} />
-    {#if annotated && left(hunk).below > 0}
-      <button class="more" onclick={() => showMore(hunk, "below")}>
-        ↓ {m.show_below({ count: Math.min(STEP, left(hunk).below) })}
-      </button>
+    {#if !folded[hunk.id]}
+      {@const limit = cut(hunk)}
+      {#if limit?.lines !== 0}
+        {#if annotated && left(hunk).above > 0}
+          <button class="more" onclick={() => showMore(hunk, "above")}>
+            ↑ {m.show_above({ count: Math.min(STEP, left(hunk).above) })}
+          </button>
+        {/if}
+        {@const view = shown(hunk)}
+        <HunkDiff
+          hunk={limit ? truncate(view, limit.lines + (more[hunk.id]?.above ?? 0)) : view}
+          {split}
+        />
+      {/if}
+      {#if limit}
+        <button class="more big" onclick={() => (shownAll[limit.path] = true)}>
+          {m.show_all_changes({ count: limit.hidden })}
+        </button>
+      {:else if annotated && left(hunk).below > 0}
+        <button class="more" onclick={() => showMore(hunk, "below")}>
+          ↓ {m.show_below({ count: Math.min(STEP, left(hunk).below) })}
+        </button>
+      {/if}
     {/if}
   </div>
 {/snippet}

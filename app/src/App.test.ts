@@ -309,6 +309,36 @@ describe("review", () => {
     expect(screen.queryByRole("button", { name: /lines below/ })).toBeNull();
   });
 
+  it("collapses and expands the changes of a hunk", async () => {
+    answer({
+      list_reviews: [review(30, "First")],
+      get_revision: revision([file("src/a.rs", [hunk("s", significant())])]),
+    });
+    const { container } = render(App);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Collapse" }));
+    const collapsed = container.querySelector(".diff");
+    await fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+
+    expect(collapsed).toBeNull();
+    expect(container.querySelector(".diff")).not.toBeNull();
+  });
+
+  it("shows a big file in part until asked for all of it", async () => {
+    const text = Array.from({ length: 500 }, (_, i) => `+line ${i + 1}\n`).join("");
+    const big = { ...hunk("s", significant()), new_lines: 500, text };
+    answer({
+      list_reviews: [review(31, "First")],
+      get_revision: revision([file("src/a.rs", [big])]),
+    });
+    render(App);
+
+    const button = await screen.findByRole("button", { name: /300 lines hidden/ });
+    await fireEvent.click(button);
+
+    expect(screen.queryByRole("button", { name: /lines hidden/ })).toBeNull();
+  });
+
   it("shows the whole review pane on the window until Esc or Back", async () => {
     answer({
       list_reviews: [review(19, "First")],

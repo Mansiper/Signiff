@@ -351,3 +351,37 @@ export function extend<T extends Range & { text: string }>(hunk: T, lines: strin
     old_lines: hunk.old_lines + above + below,
   };
 }
+
+/** A file with more diff lines than this is shown only in part, until the user asks. */
+export const BIG_FILE = 400;
+/** How many diff lines of such a file are shown. */
+export const PREVIEW = 200;
+
+const lineCount = (text: string) => text.split("\n").length - 1;
+
+/** For a file too big to show: how many lines of each hunk to show, only for the hunks that are
+ *  cut (0 = none of its lines). Empty for a smaller file. */
+export function preview(hunks: { id: string; text: string }[]): Record<string, number> {
+  const result: Record<string, number> = {};
+  if (hunks.reduce((total, hunk) => total + lineCount(hunk.text), 0) <= BIG_FILE) return result;
+  let room = PREVIEW;
+  for (const hunk of hunks) {
+    const lines = lineCount(hunk.text);
+    if (lines > room) result[hunk.id] = room;
+    room = Math.max(0, room - lines);
+  }
+  return result;
+}
+
+/** The first `count` lines of a hunk. */
+export function truncate<T extends Range & { text: string }>(hunk: T, count: number): T {
+  const lines = hunk.text.split("\n").slice(0, -1);
+  if (count >= lines.length) return hunk;
+  const kept = lines.slice(0, count);
+  return {
+    ...hunk,
+    text: kept.map((line) => `${line}\n`).join(""),
+    old_lines: kept.filter((line) => line[0] !== "+").length,
+    new_lines: kept.filter((line) => line[0] !== "-").length,
+  };
+}

@@ -61,6 +61,8 @@ in the tray (or waits, per setting).
   that kind.
 - **More context:** *Show N more lines* reveals the unchanged lines around a change, and *Show whole
   file* shows the entire file.
+- **Less on screen:** *Collapse* hides the code of a change you already understand. A very big file
+  is shown in part, with a button for the rest.
 - **Actions:** *Send back to agent*, *Mark reviewed* and *Commit* / *Merge* are in the header; the
   rest are under **⋯**.
 - **Archive:** finished reviews can be searched, and deleted for good.
