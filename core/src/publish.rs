@@ -157,7 +157,8 @@ pub fn current_diff(
     Ok((snapshot, files))
 }
 
-/// Saves a review. The same `repo` + `source` adds a revision instead of a second tab.
+/// Saves a review. The same `repo` + `source` adds a revision instead of a second tab; a branch
+/// or worktree stays the same source whatever base it is compared with.
 pub fn publish(
     conn: &mut Connection,
     review: &NewReview,
@@ -535,15 +536,31 @@ fn upsert_review(
     source: &SourceSpec,
     review: &NewReview,
 ) -> Result<(i64, bool)> {
-    let source = serde_json::to_string(source)?;
-    let existed = conn
-        .query_row(
-            "SELECT 1 FROM reviews WHERE repo_id = ?1 AND source_json = ?2",
-            params![repo_id, source],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some();
+    let json = serde_json::to_string(source)?;
+    // The exact source first, then the latest review of it with another base.
+    let found = conn
+        .prepare(
+            "SELECT id, source_json FROM reviews WHERE repo_id = ?1
+             ORDER BY source_json = ?2 DESC, updated_at DESC, id DESC",
+        )?
+        .query_map(params![repo_id, json], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .find(|(_, stored)| {
+            serde_json::from_str::<SourceSpec>(stored).is_ok_and(|s| s.same_review(source))
+        });
+    let existed = found.is_some();
+    if let Some((id, stored)) = found
+        && stored != json
+    {
+        conn.execute(
+            "UPDATE reviews SET source_json = ?1 WHERE id = ?2",
+            params![json, id],
+        )?;
+    }
+    let source = json;
     let id = conn.query_row(
         "INSERT INTO reviews (repo_id, source_json, task_title, task_summary, task_link,
                               agent_name, created_at, updated_at)
@@ -881,6 +898,23 @@ mod tests {
         repo.write("b.txt", numbered().replace("line 2\n", "deux\n"));
         repo.commit();
         Setup { data, repo, conn }
+    }
+
+    #[test]
+    fn another_base_of_the_same_branch_adds_a_revision() {
+        let mut setup = setup();
+        let mut review = setup.review(Vec::new());
+        let first = setup.publish(&review).unwrap();
+        review.source = SourceSpec::Branch {
+            branch: "feature".into(),
+            base: Some("main".into()),
+        };
+
+        let second = setup.publish(&review).unwrap();
+
+        assert_eq!(second.review_id, first.review_id);
+        assert_eq!(second.revision, 2);
+        assert_eq!(reviews::list(&setup.conn).unwrap().len(), 1);
     }
 
     fn numbered() -> String {
