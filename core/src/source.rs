@@ -41,3 +41,15 @@ impl Default for SourceSpec {
         }
     }
 }
+
+impl SourceSpec {
+    /// Whether both belong to one review. The base of a branch or worktree only says what it is
+    /// compared with.
+    pub fn same_review(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Branch { branch: a, .. }, Self::Branch { branch: b, .. }) => a == b,
+            (Self::Worktree { path: a, .. }, Self::Worktree { path: b, .. }) => a == b,
+            _ => self == other,
+        }
+    }
+}

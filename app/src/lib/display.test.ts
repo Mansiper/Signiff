@@ -15,6 +15,10 @@ import {
   wholeFile,
   sortReviews,
   treeCompare,
+  BIG_FILE,
+  PREVIEW,
+  preview,
+  truncate,
 } from "./display";
 import { file, hunk, refactor, significant } from "./fixtures";
 
@@ -287,5 +291,25 @@ describe("context around hunks", () => {
 
   it("fills every gap for the whole file", () => {
     expect(wholeFile(hunks, 30)).toEqual({ a: { above: 9, below: 0 }, b: { above: 8, below: 9 } });
+  });
+});
+
+describe("big files", () => {
+  const lines = (id: string, count: number) => ({ id, text: "+x\n".repeat(count) });
+
+  it("shows a file up to the limit in full", () => {
+    expect(preview([lines("a", BIG_FILE)])).toEqual({});
+  });
+
+  it("cuts the hunks after the preview", () => {
+    const hunks = [lines("a", 150), lines("b", 150), lines("c", 150)];
+
+    expect(preview(hunks)).toEqual({ b: PREVIEW - 150, c: 0 });
+  });
+
+  it("recounts the lines of a truncated hunk", () => {
+    const hunk = { id: "a", old_start: 1, old_lines: 2, new_start: 1, new_lines: 2, text: " a\n-b\n+c\n" };
+
+    expect(truncate(hunk, 2)).toMatchObject({ text: " a\n-b\n", old_lines: 2, new_lines: 1 });
   });
 });
